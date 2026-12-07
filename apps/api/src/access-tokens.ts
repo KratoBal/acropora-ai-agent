@@ -122,7 +122,9 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
   }
 
   const legacy = environment[LEGACY_ACCESS_TOKEN_ENV];
-  if (legacy) {
+  // a value of spaces only is no token (measured 2026-12-07: " " admitted a bare "Bearer" plus two spaces as the caller default);
+  // an empty, blank or missing API_ACCESS_TOKEN means the legacy caller is gone, which is how it is retired
+  if (legacy && legacy.trim()) {
     const digest = digestOf(legacy);
     const clash = entries.find((entry) => timingSafeEqual(entry.digest, digest));
     if (clash)

@@ -235,6 +235,16 @@ describe("access tokens: a new token keeps an old namespace", () => {
     assert.deepEqual(assertAccessTokenConfig(env(`os-live=${LIVE}`, LEGACY)), ["os-live", LEGACY_CALLER]);
   });
 
+  it("the legacy token can be retired: missing, empty or blank, there is no default caller, and a bare Bearer header is nobody", () => {
+    for (const legacy of [null, "", " ", "  \t "]) {
+      const environment = mapped("os-live:default", `os-live=${LIVE}`, legacy);
+      assert.deepEqual(assertAccessTokenConfig(environment), ["os-live -> default"], JSON.stringify(legacy));
+      for (const header of ["Bearer ", "Bearer  ", `Bearer ${legacy ?? ""}`])
+        assert.equal(callerFor(header, environment), null, JSON.stringify([legacy, header]));
+      assert.deepEqual(callerFor(`Bearer ${LIVE}`, environment), { name: "os-live", namespace: "" });
+    }
+  });
+
   it("refuses a mapping of an unknown caller, of the legacy caller, twice, onto itself, a bad owner or a malformed entry", () => {
     for (const [line, said] of [
       ["os-other:default", /"os-other" is not a caller/],
