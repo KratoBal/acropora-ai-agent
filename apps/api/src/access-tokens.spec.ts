@@ -5,6 +5,7 @@ import {
   AccessTokenConfigError,
   LEGACY_CALLER,
   accessTokenValues,
+  assertAccessTokenConfig,
   callerFor,
   parseAccessTokens
 } from "./access-tokens.js";
@@ -196,5 +197,121 @@ describe("access tokens: what a caller owns (B43)", () => {
     const h = harness();
     const status = await send(h.deps, "not-a-configured-token-0123456789abcd", "/v1/chat", { message: "Szia" });
     assert.deepEqual([status, h.keys], [401, []]);
+  });
+});
+
+/**
+ * A NEW TOKEN THAT KEEPS AN OLD NAMESPACE (B43 for the live OS, task b43-elo-os-atallas). WHAT TURNS IT RED: the live OS's new
+ * token not reaching the bare keys (its stored conversations would stop being continuable); the old and the new token of one
+ * caller reaching different keys while both are configured (the switch would have a window); a mapping that names an unknown
+ * caller, reuses one, or is accepted when malformed; the mapping changing the caller's NAME (logs must still say who called).
+ */
+describe("access tokens: a new token keeps an old namespace", () => {
+  const STAGE_B = "stage-b-token-0123456789abcdef0123456";
+  // null: no legacy token at all (undefined would take the default)
+  const mapped = (namespaceOf: string, tokens = `os-live=${LIVE},os-stage-b=${STAGE_B}`, legacy: string | null = LEGACY) => ({
+    ...env(tokens, legacy ?? undefined),
+    API_ACCESS_TOKEN_NAMESPACE_OF: namespaceOf
+  });
+
+  it("os-live owns the bare keys and os-stage-b owns os-stage/, under their own names", () => {
+    const environment = mapped("os-live:default,os-stage-b:os-stage");
+    assert.deepEqual(callerFor(`Bearer ${LIVE}`, environment), { name: "os-live", namespace: "" });
+    assert.deepEqual(callerFor(`Bearer ${STAGE_B}`, environment), { name: "os-stage-b", namespace: "os-stage/" });
+    // the old token, still configured, reaches the same bare keys: no window while the OS switches
+    assert.deepEqual(callerFor(`Bearer ${LEGACY}`, environment), { name: LEGACY_CALLER, namespace: "" });
+    assert.deepEqual(assertAccessTokenConfig(environment), ["os-live -> default", "os-stage-b -> os-stage", LEGACY_CALLER]);
+  });
+
+  it("the owner need not be configured: after the old token is removed the new one keeps its namespace", () => {
+    const environment = mapped("os-live:default", `os-live=${LIVE}`, null);
+    assert.deepEqual(callerFor(`Bearer ${LIVE}`, environment), { name: "os-live", namespace: "" });
+    assert.equal(callerFor(`Bearer ${LEGACY}`, environment), null);
+  });
+
+  it("without the line a named caller has its own namespace, as before; changing the line alone is seen at once", () => {
+    assert.deepEqual(callerFor(`Bearer ${LIVE}`, env(`os-live=${LIVE}`, LEGACY)), { name: "os-live", namespace: "os-live/" });
+    assert.deepEqual(callerFor(`Bearer ${LIVE}`, mapped("os-live:default")), { name: "os-live", namespace: "" });
+    assert.deepEqual(assertAccessTokenConfig(env(`os-live=${LIVE}`, LEGACY)), ["os-live", LEGACY_CALLER]);
+  });
+
+  it("refuses a mapping of an unknown caller, of the legacy caller, twice, onto itself, a bad owner or a malformed entry", () => {
+    for (const [line, said] of [
+      ["os-other:default", /"os-other" is not a caller/],
+      ["default:os-live", /"default" is not a caller/],
+      ["os-live:default,os-live:os-stage", /listed twice/],
+      ["os-live:os-live", /own namespace twice/],
+      ["os-live:Os/Live", /owner must be/],
+      ["os-live", /expected caller:owner/]
+    ] as const) {
+      assert.throws(() => parseAccessTokens(mapped(line)), (error: unknown) => {
+        assert.ok(error instanceof AccessTokenConfigError);
+        assert.match(error.message, said, line);
+        assert.ok(!error.message.includes(LIVE) && !error.message.includes(STAGE_B));
+        return true;
+      });
+      // and nobody is admitted with it (fail closed)
+      assert.equal(callerFor(`Bearer ${LIVE}`, mapped(line)), null, line);
+    }
+  });
+});
+
+describe("access tokens: the live OS switches without losing its conversations (B43 live)", () => {
+  const saved = { ...process.env };
+  before(() => {
+    process.env.NODE_ENV = "test";
+    process.env.API_ACCESS_TOKEN = LEGACY;
+    process.env.API_ACCESS_TOKENS = `os-live=${LIVE},os-stage=${STAGE}`;
+    process.env.API_ACCESS_TOKEN_NAMESPACE_OF = "os-live:default";
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    delete process.env.ACROPORA_OS_BASE_URL;
+    delete process.env.ACROPORA_OS_PRODUCT_SEARCH_TOKEN;
+    delete process.env.ACROPORA_OS_AI_SERVICE_TOKEN;
+  });
+  after(() => {
+    process.env = saved;
+  });
+
+  it("a conversation started with the old token is continued with the new one under the same key, and the stage stays apart", async () => {
+    const CONVERSATION = "6f1d0a2c-1b7e-4a3f-9c2d-8b5e4f7a1c30";
+    // the store knows one conversation, owned by the bare key the old token wrote
+    const owners = new Map([[CONVERSATION, "os-user:12"]]);
+    const asked: string[] = [];
+    const conversations = {
+      createConversation: async () => {
+        throw new Error("a continued conversation is not created again");
+      },
+      conversationBelongsToClient: async (id: string, clientKey: string) => {
+        asked.push(clientKey);
+        return owners.get(id) === clientKey;
+      },
+      saveMessage: async () => "b2c4d6e8-0a1b-4c3d-8e5f-9a7b6c5d4e3f",
+      setMessageOutcome: async () => {},
+      getConversationMessages: async () => [{ role: "user", content: "Milyen világítás kell a korallokhoz?" }]
+    } as unknown as ConversationStore;
+    const openai = {
+      responses: { create: async () => ({ output_text: "A modell válasza." }) }
+    } as unknown as NonNullable<AppDependencies["openai"]>;
+    const app = buildApp({ conversations, openai });
+    await app.ready();
+    try {
+      const continueWith = async (token: string) =>
+        (
+          await app.inject({
+            method: "POST",
+            url: "/v1/chat",
+            payload: { message: "És a hőmérséklet?", conversationId: CONVERSATION },
+            headers: { authorization: `Bearer ${token}`, "x-client-key": "os-user:12" }
+          })
+        ).statusCode;
+      const statuses = [await continueWith(LEGACY), await continueWith(LIVE), await continueWith(STAGE)];
+      assert.deepEqual(asked, ["os-user:12", "os-user:12", "os-stage/os-user:12"]);
+      // old and new token continue it; the stage, with the same user id, does not reach it
+      assert.equal(statuses[0], statuses[1]);
+      assert.notEqual(statuses[2], statuses[1]);
+      assert.equal(statuses[1], 200);
+    } finally {
+      await app.close();
+    }
   });
 });
