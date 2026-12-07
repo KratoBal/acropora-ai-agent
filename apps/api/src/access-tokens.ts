@@ -21,8 +21,22 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * for whoever still uses it. Moving a caller to a named token is therefore a
  * deliberate step: its older conversations stay readable to retention and the
  * database, but it cannot continue them under the new name.
+ *
+ * UNLESS THE NEW NAME KEEPS THE OLD NAMESPACE (B43 for the live OS, task
+ * b43-elo-os-atallas): `API_ACCESS_TOKEN_NAMESPACE_OF=os-live:default` lets the
+ * caller `os-live` own what `default` owned (the bare keys), and
+ * `os-stage-b:os-stage` lets a new stage token own `os-stage/`. Nothing stored
+ * moves: the stored keys stay as they are, the new token reaches them, and
+ * while both tokens are configured either one works, so a caller can switch
+ * at any moment and switch back with the environment alone. Then the old
+ * token is removed. The NAME stays the caller's own (logs say `os-live`); only
+ * the namespace is shared, and only by an explicit line here. Why not a data
+ * migration: the bare keys hold the live OS's conversations AND the stage
+ * OS's from before B43, with the same user ids, so no migration could move
+ * only the live ones.
  */
 export const ACCESS_TOKENS_ENV = "API_ACCESS_TOKENS";
+export const NAMESPACE_OF_ENV = "API_ACCESS_TOKEN_NAMESPACE_OF";
 export const LEGACY_ACCESS_TOKEN_ENV = "API_ACCESS_TOKEN";
 export const LEGACY_CALLER = "default";
 
@@ -85,6 +99,28 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
     });
   }
 
+  const inherited = environment[NAMESPACE_OF_ENV]?.trim();
+  if (inherited) {
+    const mapped = new Set<string>();
+    inherited.split(",").forEach((part, index) => {
+      const at = `${NAMESPACE_OF_ENV} entry ${index + 1}`;
+      const separator = part.indexOf(":");
+      if (separator < 0) throw new AccessTokenConfigError(`${at}: expected caller:owner`);
+      const name = part.slice(0, separator).trim();
+      const owner = part.slice(separator + 1).trim();
+      const entry = entries.find((e) => e.name === name);
+      // only a named caller of API_ACCESS_TOKENS: the legacy token keeps its own (empty) namespace
+      if (!entry) throw new AccessTokenConfigError(`${at}: "${name}" is not a caller of ${ACCESS_TOKENS_ENV}`);
+      if (mapped.has(name)) throw new AccessTokenConfigError(`${at}: "${name}" is listed twice`);
+      // the owner need not be configured any more: after the old token is removed its namespace lives on in the stored keys
+      if (owner !== LEGACY_CALLER && !CALLER_NAME.test(owner))
+        throw new AccessTokenConfigError(`${at}: owner must be "${LEGACY_CALLER}" or match ${CALLER_NAME}`);
+      if (owner === name) throw new AccessTokenConfigError(`${at}: "${name}" cannot own its own namespace twice`);
+      mapped.add(name);
+      entry.namespace = owner === LEGACY_CALLER ? "" : `${owner}/`;
+    });
+  }
+
   const legacy = environment[LEGACY_ACCESS_TOKEN_ENV];
   if (legacy) {
     const digest = digestOf(legacy);
@@ -102,8 +138,8 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
 let cache: { raw: string; entries: Entry[] | AccessTokenConfigError } | null = null;
 
 function currentEntries(environment: NodeJS.ProcessEnv): Entry[] | AccessTokenConfigError {
-  // keyed on both raw values: a test, or a rotation, that changes the environment is seen at once
-  const raw = `${environment[ACCESS_TOKENS_ENV] ?? ""}\u0000${environment[LEGACY_ACCESS_TOKEN_ENV] ?? ""}`;
+  // keyed on every raw value: a test, or a rotation, that changes the environment is seen at once
+  const raw = [ACCESS_TOKENS_ENV, LEGACY_ACCESS_TOKEN_ENV, NAMESPACE_OF_ENV].map((k) => environment[k] ?? "").join("\u0000");
   if (cache?.raw !== raw) {
     let entries: Entry[] | AccessTokenConfigError;
     try {
@@ -141,10 +177,17 @@ export function callerFor(
   return found === null ? null : { name: found.name, namespace: found.namespace };
 }
 
-/** For the start: a configuration error stops the process with the entry named, before it listens. */
+/**
+ * For the start: a configuration error stops the process with the entry named, before it listens. A caller that keeps another's
+ * namespace is listed with it (`os-live -> default`), so the start log says who shares what.
+ */
 export function assertAccessTokenConfig(environment: NodeJS.ProcessEnv = process.env): string[] {
   const entries = parseAccessTokens(environment);
-  return entries.map((entry) => entry.name);
+  return entries.map((entry) => {
+    const own = entry.name === LEGACY_CALLER ? "" : `${entry.name}/`;
+    if (entry.namespace === own) return entry.name;
+    return `${entry.name} -> ${entry.namespace === "" ? LEGACY_CALLER : entry.namespace.slice(0, -1)}`;
+  });
 }
 
 /** Every configured token value, for the log redaction pass. */
