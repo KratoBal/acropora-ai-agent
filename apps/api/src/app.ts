@@ -1,6 +1,7 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type OpenAI from "openai";
 import { pool } from "./db.js";
+import { callerFor } from "./access-tokens.js";
 import {
   conversationBelongsToClient,
   createConversation,
@@ -597,9 +598,20 @@ export function buildApp(dependencies: AppDependencies = {}) {
    * and the weaker of the two is the one that decides.
    */
   function tokenIsValid(authorization: string | undefined): boolean {
-    const expected = process.env.API_ACCESS_TOKEN;
+    // B43: one of the named tokens (API_ACCESS_TOKENS) or the legacy API_ACCESS_TOKEN; access-tokens.ts
+    return callerFor(authorization) !== null;
+  }
 
-    return Boolean(expected) && authorization === `Bearer ${expected}`;
+  /**
+   * THE KEY A CONVERSATION, A RATING AND A RATE BUCKET ARE KEPT UNDER (B43): the caller's client key, inside the namespace of the
+   * token that sent it. Two callers with the same client key (the stage OS is a copy of the live user ids, so `os-user:12` exists in
+   * both) no longer share a conversation or an allowance. The legacy token's namespace is empty, so its keys are unchanged.
+   */
+  function ownerKeyOf(request: { headers: Record<string, unknown> }): string | null {
+    const key = clientKeyOf(request.headers["x-client-key"]);
+    if (key === null) return null;
+    const caller = callerFor(request.headers.authorization as string | undefined);
+    return `${caller?.namespace ?? ""}${key}`;
   }
 
   const UUID_PATTERN =
@@ -632,7 +644,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
    * `os-user:<id>`, the runner `question-set-run`); the prefixes keep a key from ever naming an address's bucket.
    */
   function rateKeyOf(request: { ip: string; headers: Record<string, unknown> }): string {
-    const key = clientKeyOf(request.headers["x-client-key"]);
+    const key = ownerKeyOf(request);
     return key === null ? `ip:${request.ip}` : `client:${key}`;
   }
 
@@ -859,7 +871,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         .send(customerContextErrorBody(resolvedCustomer));
     }
 
-    const clientKey = clientKeyOf(request.headers["x-client-key"]);
+    const clientKey = ownerKeyOf(request);
     if (clientKey === null)
       return reply.code(400).send({ error: clientKeyRefusal(request.headers["x-client-key"]) });
     /*
@@ -2341,7 +2353,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       });
     }
 
-    const clientKey = clientKeyOf(request.headers["x-client-key"]);
+    const clientKey = ownerKeyOf(request);
     if (clientKey === null)
       return reply.code(400).send({ error: clientKeyRefusal(request.headers["x-client-key"]) });
 
@@ -2390,7 +2402,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       });
     }
 
-    const clientKey = clientKeyOf(request.headers["x-client-key"]);
+    const clientKey = ownerKeyOf(request);
     if (clientKey === null)
       return reply.code(400).send({ error: clientKeyRefusal(request.headers["x-client-key"]) });
 
