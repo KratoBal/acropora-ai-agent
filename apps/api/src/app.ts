@@ -628,10 +628,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
   function clientKeyOf(header: unknown): string | null {
     // no shared fallback any more (card 360f42ca): a missing header is refused like one that is not a key (empty or blank, not a
     // single string, longer than the limit); never quietly a shared key, never cut to a prefix that could equal another caller's
+    // and no "/" (B43, barracuda 68043): a named caller's keys are "<name>/<key>" and the legacy caller's are bare, so a legacy key
+    // "os-stage/os-user:12" would equal the stage caller's "os-user:12". Today's senders never use one: the OS sends
+    // `os-user:<id>`, the question-set runner `question-set-run`.
     if (header === undefined) return null;
     return typeof header === "string" &&
       header.trim().length > 0 &&
-      header.length <= CLIENT_KEY_MAX_LENGTH
+      header.length <= CLIENT_KEY_MAX_LENGTH &&
+      !header.includes("/")
       ? header
       : null;
   }

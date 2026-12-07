@@ -9,6 +9,7 @@ import {
   parseAccessTokens
 } from "./access-tokens.js";
 import {
+  INVALID_CLIENT_KEY,
   buildApp,
   type AppDependencies,
   type ConversationStore,
@@ -169,6 +170,26 @@ describe("access tokens: what a caller owns (B43)", () => {
     await send(h.deps, STAGE, url);
     await send(h.deps, LEGACY, url);
     assert.deepEqual(h.ratingKeys, ["os-stage/os-user:12", "os-user:12"]);
+  });
+
+  it("a key with a slash is refused, so the legacy caller cannot name a namespaced owner (barracuda 68043)", async () => {
+    const h = harness();
+    const app = buildApp(h.deps);
+    await app.ready();
+    try {
+      for (const token of [LEGACY, STAGE]) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/chat",
+          payload: { message: "Milyen világítás kell a korallokhoz?" },
+          headers: { authorization: `Bearer ${token}`, "x-client-key": "os-stage/os-user:12" }
+        });
+        assert.deepEqual([response.statusCode, (response.json() as { error?: string }).error], [400, INVALID_CLIENT_KEY], token);
+      }
+    } finally {
+      await app.close();
+    }
+    assert.deepEqual(h.keys, []);
   });
 
   it("a token that is not configured is 401 and makes no conversation", async () => {
