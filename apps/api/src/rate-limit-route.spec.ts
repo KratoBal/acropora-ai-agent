@@ -18,6 +18,7 @@ const ROUTES = [
   "/v1/claim-extractions",
   "/v1/ticket-drafts",
   "/v1/figure-claim-extractions",
+  "/v1/media-tags",
   "/v1/knowledge-answers",
   "/v1/research-queries",
   "/v1/research-summaries"
@@ -44,7 +45,7 @@ const hit = (a: ReturnType<typeof app>, url: string) =>
   a.inject({ method: "POST", url, headers: { authorization: `Bearer ${TOKEN}` }, payload: {} });
 
 describe("the model endpoints' rate limit, per endpoint", () => {
-  it("every one of the nine endpoints has a bucket of its own, named by the route it matched", async () => {
+  it("every one of the endpoints (ten since /v1/media-tags) has a bucket of its own, named by the route it matched", async () => {
     // a fresh app per endpoint: its own 20 end in a 429 on the 21st, and another endpoint is not refused by it. An endpoint without the call, or
     // one sharing a bucket with another, fails here by name.
     for (const [index, route] of ROUTES.entries()) {
@@ -61,7 +62,7 @@ describe("the model endpoints' rate limit, per endpoint", () => {
     }
   });
 
-  it("no call site keeps the address as its bucket, and the nine sites are the helper's", async () => {
+  it("no call site keeps the address as its bucket, and the sites are the helper's", async () => {
     const { readFile } = await import("node:fs/promises");
     const source = await readFile(new URL("../../../apps/api/src/app.ts", import.meta.url), "utf8").catch(() =>
       readFile("apps/api/src/app.ts", "utf8")
