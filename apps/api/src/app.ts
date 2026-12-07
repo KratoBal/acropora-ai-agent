@@ -84,6 +84,15 @@ import {
   parseFigureRequest
 } from "./figure-claim-extraction.js";
 import {
+  MEDIA_TAGS_BODY_LIMIT,
+  MEDIA_TAGS_PROMPT_VERSION,
+  guardMediaTags,
+  mediaTagInput,
+  mediaTagInstructions,
+  mediaTagModel,
+  parseMediaTagRequest
+} from "./media-tags.js";
+import {
   KNOWLEDGE_ANSWER_PROMPT_VERSION,
   guardKnowledgeAnswer,
   knowledgeAnswerInput,
@@ -1989,6 +1998,93 @@ export function buildApp(dependencies: AppDependencies = {}) {
             timeoutMs: limits.timeoutMs
           },
           "OpenAI request failed for a figure claim extraction"
+        );
+
+        return reply.code(failure.status).send(failure.body);
+      }
+    }
+  );
+
+  /**
+   * Tags for one library picture (Acropora OS Médiatár, task mediatar-ai-cimkezes): the OS sends one Immich thumbnail or
+   * preview and the closed lists, and gets back only keys from those lists (`media-tags.ts`). The token counts go back with
+   * the tags, because the OS keeps the cost of every run. Like the figure route, the body carries an image, so it has its
+   * own size limit and the token is checked before the body is read. Nothing is stored here, and the log has counts only.
+   */
+  app.post(
+    "/v1/media-tags",
+    {
+      bodyLimit: MEDIA_TAGS_BODY_LIMIT,
+      onRequest: async (request, reply) => {
+        if (!tokenIsValid(request.headers.authorization)) return reply.code(401).send({ error: "unauthorized" });
+      }
+    },
+    async (request, reply) => {
+      if (!tokenIsValid(request.headers.authorization)) {
+        return reply.code(401).send({ error: "unauthorized" });
+      }
+
+      if (!consumeRateLimits(routeRateBuckets(request))) {
+        return reply.code(429).header("Retry-After", "60").send({ error: "rate limit exceeded" });
+      }
+
+      const parsed = parseMediaTagRequest(request.body);
+
+      if (!parsed.ok) {
+        return reply.code(400).send({ error: parsed.error });
+      }
+
+      if (!process.env.OPENAI_API_KEY) {
+        return reply.code(503).send({ error: "AI provider is not configured" });
+      }
+
+      const model = mediaTagModel();
+      const taggedBy = `${model} ${MEDIA_TAGS_PROMPT_VERSION}`;
+      const askedAt = Date.now();
+
+      try {
+        const response = await openai.responses.create({
+          model,
+          instructions: mediaTagInstructions(),
+          input: mediaTagInput(parsed.request),
+          text: CLAIMS_AS_JSON,
+          store: false
+        });
+
+        const usage = readUsage(response) ?? null;
+        const incomplete =
+          response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null;
+        const guarded = guardMediaTags(response.output_text ?? "", parsed.request, incomplete);
+
+        if (!guarded.ok) {
+          request.log.warn({ refusal: guarded.refusal, detail: guarded.detail }, "the media tag answer was refused by the guard");
+          return { refusal: guarded.refusal, detail: guarded.detail, taggedBy, model, promptVersion: MEDIA_TAGS_PROMPT_VERSION, usage };
+        }
+
+        request.log.info(
+          {
+            taxa: guarded.tags.taxa.length,
+            equipment: guarded.tags.equipment.length,
+            dropped: guarded.dropped.length,
+            detail: parsed.request.detail,
+            inputTokens: usage?.inputTokens,
+            outputTokens: usage?.outputTokens,
+            ms: Date.now() - askedAt
+          },
+          "media tags guarded"
+        );
+        return { tags: guarded.tags, dropped: guarded.dropped, taggedBy, model, promptVersion: MEDIA_TAGS_PROMPT_VERSION, usage };
+      } catch (error) {
+        const failure = aiProviderFailure(error, Date.now() - askedAt);
+
+        request.log.error(
+          {
+            aiProviderError: safeErrorSummary(error),
+            aiProviderOutcome: failure.body.error,
+            waitedMs: failure.body.waitedMs,
+            timeoutMs: limits.timeoutMs
+          },
+          "OpenAI request failed for media tags"
         );
 
         return reply.code(failure.status).send(failure.body);
