@@ -40,7 +40,8 @@ Acropora OS user-context endpoint
   access token, which identifies the *calling system*: `API_ACCESS_TOKEN` (the caller `default`)
   or one of the named tokens in `API_ACCESS_TOKENS` (`os-live=...,os-stage=...`, Security
   Baseline B43). A named caller's conversations, ratings and rate buckets are kept under its own
-  name, so two systems that send the same `x-client-key` do not share them. Whoever holds a token
+  name, so two systems that send the same `x-client-key` do not share them. A client key may not
+  contain `/`, so the legacy caller cannot spell a named caller's owner key. Whoever holds a token
   may name any customer. Which mechanism replaces this is an open decision.
 - **The service is reachable from the public internet.** The reverse proxy publishes it with no
   path restriction, so the shared token is the only gate in front of any route.
