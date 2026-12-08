@@ -85,12 +85,14 @@ import {
 } from "./figure-claim-extraction.js";
 import {
   MEDIA_TAGS_BODY_LIMIT,
-  mediaTagsPromptVersion,
+  droppedKeyReport,
   guardMediaTags,
   mediaTagInput,
   mediaTagInstructions,
   mediaTagModel,
-  parseMediaTagRequest
+  mediaTagsPromptVersion,
+  parseMediaTagRequest,
+  type ObservedDrop
 } from "./media-tags.js";
 import {
   KNOWLEDGE_ANSWER_PROMPT_VERSION,
@@ -2055,11 +2057,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
         const usage = readUsage(response) ?? null;
         const incomplete =
           response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null;
-        // what the model wrote that is not on the lists, for THIS LOG LINE only: it never goes into the response (card ce7a1796)
-        const droppedKeys: string[] = [];
-        const guarded = guardMediaTags(response.output_text ?? "", parsed.request, incomplete, (drop) =>
-          droppedKeys.push(`${drop.part}:${drop.key ?? "(not a key shape)"}`)
-        );
+        // WHICH keys were dropped and WHY (card ce7a1796, acrobot's word 2026-12-08): the part, the refusal kind and the key, in the closed form of
+        // `droppedKeyReport` (a key-shaped text or NOT_KEY_SHAPED, at most 20 entries and the count of all). The model's free text is never in it.
+        const observed: ObservedDrop[] = [];
+        const guarded = guardMediaTags(response.output_text ?? "", parsed.request, incomplete, (drop) => observed.push(drop));
+        const { droppedKeys, droppedKeysTotal } = droppedKeyReport(observed);
 
         if (!guarded.ok) {
           request.log.warn({ refusal: guarded.refusal, detail: guarded.detail }, "the media tag answer was refused by the guard");
@@ -2071,9 +2073,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
             taxa: guarded.tags.taxa.length,
             equipment: guarded.tags.equipment.length,
             dropped: guarded.dropped.length,
-            // the refusal kinds and the key texts of a dropped part (a shape-checked key, or the marker), and the taxa kept
+            // the refusal kinds of every dropped part, the keys named in the response, and the taxa kept
             droppedRefusals: guarded.dropped.map((d) => `${d.part}:${d.refusal}`),
-            droppedKeys,
+            droppedKeys: droppedKeys.map((d) => `${d.part}:${d.refusal}:${d.key}`),
             keptTaxa: guarded.tags.taxa.map((t) => t.key),
             detail: parsed.request.detail,
             inputTokens: usage?.inputTokens,
@@ -2082,7 +2084,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           },
           "media tags guarded"
         );
-        return { tags: guarded.tags, dropped: guarded.dropped, taggedBy, model, promptVersion, usage };
+        return { tags: guarded.tags, dropped: guarded.dropped, droppedKeys, droppedKeysTotal, taggedBy, model, promptVersion, usage };
       } catch (error) {
         const failure = aiProviderFailure(error, Date.now() - askedAt);
 
