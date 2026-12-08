@@ -2054,7 +2054,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
         const usage = readUsage(response) ?? null;
         const incomplete =
           response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null;
-        const guarded = guardMediaTags(response.output_text ?? "", parsed.request, incomplete);
+        // what the model wrote that is not on the lists, for THIS LOG LINE only: it never goes into the response (card ce7a1796)
+        const droppedKeys: string[] = [];
+        const guarded = guardMediaTags(response.output_text ?? "", parsed.request, incomplete, (drop) =>
+          droppedKeys.push(`${drop.part}:${drop.key ?? "(not a key shape)"}`)
+        );
 
         if (!guarded.ok) {
           request.log.warn({ refusal: guarded.refusal, detail: guarded.detail }, "the media tag answer was refused by the guard");
@@ -2066,6 +2070,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
             taxa: guarded.tags.taxa.length,
             equipment: guarded.tags.equipment.length,
             dropped: guarded.dropped.length,
+            // the refusal kinds and the key texts of a dropped part (a shape-checked key, or the marker), and the taxa kept
+            droppedRefusals: guarded.dropped.map((d) => `${d.part}:${d.refusal}`),
+            droppedKeys,
+            keptTaxa: guarded.tags.taxa.map((t) => t.key),
             detail: parsed.request.detail,
             inputTokens: usage?.inputTokens,
             outputTokens: usage?.outputTokens,
