@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
 import { buildApp, type AppDependencies, type AppLogger } from "./app.js";
@@ -119,6 +120,44 @@ describe("mediaTagInstructions and mediaTagInput", () => {
     assert.match(String((text as { text: string }).text), /"parent":"ACROPORA"/);
     assert.deepEqual([picture!.type, (picture as { detail: string }).detail], ["input_image", "low"]);
     assert.match((picture as { image_url: string }).image_url, /^data:image\/png;base64,/);
+  });
+});
+
+describe("the prompt variants (card ce7a1796)", () => {
+  it("PROMPT-VARIANT-PARSE: none is v1 (nothing live changes), v1 and v2 are taken, anything else is refused", () => {
+    const parsed = (promptVariant?: unknown) => {
+      const r = parseMediaTagRequest(promptVariant === undefined ? BODY : { ...BODY, promptVariant });
+      return r.ok ? r.request.promptVariant : r.error;
+    };
+    assert.deepEqual([parsed(), parsed("v1"), parsed("v2")], ["v1", "v1", "v2"]);
+    for (const bad of ["v3", "V2", "", 2, null, ["v2"], { v: 2 }]) assert.equal(parsed(bad), "promptVariant: v1 or v2", JSON.stringify(bad));
+  });
+
+  it("PROMPT-VARIANT-TEXT: v1 is the instruction as every live picture was tagged (the default), v2 moves the doubt to the confidence field", () => {
+    const v1 = mediaTagInstructions();
+    assert.equal(v1, mediaTagInstructions("v1"));
+    // v1 is FROZEN: the hash of the text before the variants existed (measured on main at b00cad8). A change to it is a change to the live prompt.
+    assert.equal(createHash("sha256").update(v1).digest("hex"), "d3b5c97d97c339047ef7b16fc36bca58c5b3bde080df1be6b6673f40790e0379");
+    assert.match(v1, /the species only if you are sure of the species, else its genus, else its group/);
+    assert.match(v1, /HIGH only when the key is plainly visible and unmistakable/);
+    const v2 = mediaTagInstructions("v2");
+    assert.ok(!/only if you are sure of the species/.test(v2));
+    assert.match(v2, /at least MEDIUM confidence/);
+    assert.match(v2, /a species at MEDIUM is better than its group at HIGH/);
+    assert.match(v2, /MEDIUM when it is the likeliest key but another key of the same level could fit/);
+    // what must hold in BOTH: the closed lists, no invented keys, no identity, no labels read from the photo
+    for (const text of [v1, v2]) {
+      assert.match(text, /ONLY from the keys in the input lists/);
+      assert.match(text, /never invent a species/);
+      assert.match(text, /Never both a key and its parent for the same animal/);
+      assert.match(text, /never by a word or a label printed in the photo/);
+      assert.match(text, /Never describe, name or identify a person/);
+    }
+    // the two differ in exactly the two lines that carry the level and the confidence
+    const a = v1.split("\n");
+    const b = v2.split("\n");
+    assert.equal(a.length, b.length);
+    assert.equal(a.filter((line, i) => line !== b[i]).length, 2);
   });
 });
 
@@ -364,6 +403,20 @@ describe("POST /v1/media-tags", () => {
     assert.deepEqual([handed.model, handed.store, handed.text], ["kep-modell", false, { format: { type: "json_object" } }]);
     assert.match(String(handed.instructions), /ONLY from the keys in the input lists/);
     assert.match(JSON.stringify(handed.input), /"type":"input_image"/);
+  });
+
+  it("PROMPT-VARIANT-ROUTE: v2 hands the model the v2 instructions and says media-tags/v2; no variant is v1, as before", async () => {
+    modelText = JSON.stringify(FULL_ANSWER);
+    const plain = await call(BODY);
+    const plainInstructions = String(handed.instructions);
+    const v2 = await call({ ...BODY, promptVariant: "v2" });
+    const v2Instructions = String(handed.instructions);
+    const refused = await call({ ...BODY, promptVariant: "v9" });
+    assert.deepEqual([plain.statusCode, v2.statusCode, refused.statusCode], [200, 200, 400]);
+    assert.deepEqual([plain.json().promptVersion, plain.json().taggedBy], ["media-tags/v1", "kep-modell media-tags/v1"]);
+    assert.deepEqual([v2.json().promptVersion, v2.json().taggedBy], ["media-tags/v2", "kep-modell media-tags/v2"]);
+    assert.equal(plainInstructions, mediaTagInstructions("v1"));
+    assert.equal(v2Instructions, mediaTagInstructions("v2"));
   });
 
   // card ce7a1796: which key did the model write that we dropped? The answer is the server LOG, never the response.

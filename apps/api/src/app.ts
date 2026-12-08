@@ -85,7 +85,7 @@ import {
 } from "./figure-claim-extraction.js";
 import {
   MEDIA_TAGS_BODY_LIMIT,
-  MEDIA_TAGS_PROMPT_VERSION,
+  mediaTagsPromptVersion,
   guardMediaTags,
   mediaTagInput,
   mediaTagInstructions,
@@ -2039,13 +2039,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
       }
 
       const model = mediaTagModel();
-      const taggedBy = `${model} ${MEDIA_TAGS_PROMPT_VERSION}`;
+      const promptVersion = mediaTagsPromptVersion(parsed.request.promptVariant);
+      const taggedBy = `${model} ${promptVersion}`;
       const askedAt = Date.now();
 
       try {
         const response = await openai.responses.create({
           model,
-          instructions: mediaTagInstructions(),
+          instructions: mediaTagInstructions(parsed.request.promptVariant),
           input: mediaTagInput(parsed.request),
           text: CLAIMS_AS_JSON,
           store: false
@@ -2062,7 +2063,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
 
         if (!guarded.ok) {
           request.log.warn({ refusal: guarded.refusal, detail: guarded.detail }, "the media tag answer was refused by the guard");
-          return { refusal: guarded.refusal, detail: guarded.detail, taggedBy, model, promptVersion: MEDIA_TAGS_PROMPT_VERSION, usage };
+          return { refusal: guarded.refusal, detail: guarded.detail, taggedBy, model, promptVersion, usage };
         }
 
         request.log.info(
@@ -2081,7 +2082,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           },
           "media tags guarded"
         );
-        return { tags: guarded.tags, dropped: guarded.dropped, taggedBy, model, promptVersion: MEDIA_TAGS_PROMPT_VERSION, usage };
+        return { tags: guarded.tags, dropped: guarded.dropped, taggedBy, model, promptVersion, usage };
       } catch (error) {
         const failure = aiProviderFailure(error, Date.now() - askedAt);
 
