@@ -240,11 +240,22 @@ export type GuardedMediaTags =
 const oneOf = <T extends string>(values: readonly T[], value: unknown): T | null =>
   typeof value === "string" && (values as readonly string[]).includes(value) ? (value as T) : null;
 
+/**
+ * WHAT A DROPPED KEY IS CALLED, FOR THE SERVER LOG ONLY (card ce7a1796, 2026-12-08): a clear photo came back with a group and a dropped key, and
+ * nothing recorded WHICH key the model wrote. The result still never carries it (the invented-key rule above: the OS's tables never see a key
+ * this side did not send). The observer is told the part and, when the text has the shape of a key (UPPER_SNAKE, at most 64 characters: the
+ * shape of the lists' own keys, so no sentence or instruction fits), the key itself; any other text is `null`.
+ */
+export type DroppedKeyObserver = (drop: { part: "taxa" | "equipment" | "scene"; key: string | null }) => void;
+
+const observedKey = (value: unknown): string | null => (typeof value === "string" && KEY.test(value) ? value : null);
+
 function guardKeyed(
   given: unknown,
   part: "taxa" | "equipment",
   allowed: Set<string>,
-  dropped: MediaTagDrop[]
+  dropped: MediaTagDrop[],
+  observe?: DroppedKeyObserver
 ): KindTag[] {
   if (given === undefined) return [];
   if (!Array.isArray(given)) {
@@ -259,6 +270,7 @@ function guardKeyed(
     }
     if (typeof item.key !== "string" || !allowed.has(item.key)) {
       dropped.push({ part, refusal: "NOT_ON_LIST" });
+      observe?.({ part, key: observedKey(item.key) });
       continue;
     }
     const confidence = oneOf(CONFIDENCES, item.confidence);
@@ -280,14 +292,19 @@ function guardKeyed(
 }
 
 /** THE CHECK BEFORE THE TAGS LEAVE: only the caller's keys and this file's values. */
-export function guardMediaTags(modelText: string, request: MediaTagRequest, incomplete: string | null = null): GuardedMediaTags {
+export function guardMediaTags(
+  modelText: string,
+  request: MediaTagRequest,
+  incomplete: string | null = null,
+  observe?: DroppedKeyObserver
+): GuardedMediaTags {
   const raw = jsonOf(modelText);
   if (!isRecord(raw)) return { ok: false, refusal: "NOT_JSON", detail: notJsonDetail(modelText, incomplete) };
   const dropped: MediaTagDrop[] = [];
   const { taxa: taxonList, equipment: equipmentList, scenes: sceneList } = request.vocabulary;
   const byKey = new Map(taxonList.map((t) => [t.key, t]));
 
-  const keyedTaxa = guardKeyed(raw.taxa, "taxa", new Set(byKey.keys()), dropped);
+  const keyedTaxa = guardKeyed(raw.taxa, "taxa", new Set(byKey.keys()), dropped, observe);
   // the deepest level only: a key whose descendant was also given is the same
   // animal said twice, and the search finds the parent through the chain anyway
   const ancestorsOfGiven = new Set<string>();
@@ -305,16 +322,17 @@ export function guardMediaTags(modelText: string, request: MediaTagRequest, inco
     taxa.push({ key: tag.key, level: byKey.get(tag.key)!.level, confidence: tag.confidence });
   }
 
-  const equipment = guardKeyed(raw.equipment, "equipment", new Set(equipmentList.map((k) => k.key)), dropped);
+  const equipment = guardKeyed(raw.equipment, "equipment", new Set(equipmentList.map((k) => k.key)), dropped, observe);
 
   let scene: KindTag | null = null;
   if (raw.scene !== undefined) {
     const given = raw.scene;
     const confidence = isRecord(given) ? oneOf(CONFIDENCES, given.confidence) : null;
     if (!isRecord(given)) dropped.push({ part: "scene", refusal: "NOT_AN_OBJECT" });
-    else if (typeof given.key !== "string" || !sceneList.some((k) => k.key === given.key))
+    else if (typeof given.key !== "string" || !sceneList.some((k) => k.key === given.key)) {
       dropped.push({ part: "scene", refusal: "NOT_ON_LIST" });
-    else if (confidence === null) dropped.push({ part: "scene", refusal: "BAD_CONFIDENCE" });
+      observe?.({ part: "scene", key: observedKey(given.key) });
+    } else if (confidence === null) dropped.push({ part: "scene", refusal: "BAD_CONFIDENCE" });
     else scene = { key: given.key, confidence };
   }
 
