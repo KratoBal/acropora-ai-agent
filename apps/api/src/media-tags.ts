@@ -261,14 +261,40 @@ const oneOf = <T extends string>(values: readonly T[], value: unknown): T | null
   typeof value === "string" && (values as readonly string[]).includes(value) ? (value as T) : null;
 
 /**
- * WHAT A DROPPED KEY IS CALLED, FOR THE SERVER LOG ONLY (card ce7a1796, 2026-12-08): a clear photo came back with a group and a dropped key, and
- * nothing recorded WHICH key the model wrote. The result still never carries it (the invented-key rule above: the OS's tables never see a key
- * this side did not send). The observer is told the part and, when the text has the shape of a key (UPPER_SNAKE, at most 64 characters: the
- * shape of the lists' own keys, so no sentence or instruction fits), the key itself; any other text is `null`.
+ * WHAT A DROPPED KEY IS CALLED (card ce7a1796, 2026-12-08): a clear photo came back with a group and a dropped key, and nothing recorded WHICH key
+ * the model wrote or WHY it was dropped. The guard's RESULT still never carries a key this side did not send (the invented-key rule above: `tags`
+ * and `dropped` are as before). The observer is told, for every drop that concerns a key, the part, the refusal kind and the key: for a key the
+ * caller sent (a bad confidence, a twice-given key, the cap, a parent of a given key) it is the caller's own key; for a NOT_ON_LIST drop it is the
+ * model's text ONLY when that text has the shape of a key (UPPER_SNAKE, at most 64 characters: the shape of the lists' own keys, so no sentence or
+ * instruction fits), else `null`. `droppedKeyReport` turns what it saw into the fields the route may return, in a closed form.
  */
-export type DroppedKeyObserver = (drop: { part: "taxa" | "equipment" | "scene"; key: string | null }) => void;
+export type ObservedDropKind = "NOT_ON_LIST" | "BAD_CONFIDENCE" | "DUPLICATE" | "TOO_MANY" | "PARENT_OF_GIVEN";
+export interface ObservedDrop {
+  part: "taxa" | "equipment" | "scene";
+  refusal: ObservedDropKind;
+  key: string | null;
+}
+export type DroppedKeyObserver = (drop: ObservedDrop) => void;
 
 const observedKey = (value: unknown): string | null => (typeof value === "string" && KEY.test(value) ? value : null);
+
+/** At most this many dropped keys are named in a response; the count of all of them goes beside. */
+export const MAX_DROPPED_KEYS = 20;
+/** What stands for a dropped text that is not key-shaped: never the text itself. */
+export const NOT_KEY_SHAPED = "NOT_KEY_SHAPED";
+
+export interface DroppedKeyEntry {
+  part: ObservedDrop["part"];
+  refusal: ObservedDropKind;
+  key: string;
+}
+
+export function droppedKeyReport(observed: readonly ObservedDrop[]): { droppedKeys: DroppedKeyEntry[]; droppedKeysTotal: number } {
+  return {
+    droppedKeys: observed.slice(0, MAX_DROPPED_KEYS).map((d) => ({ part: d.part, refusal: d.refusal, key: d.key ?? NOT_KEY_SHAPED })),
+    droppedKeysTotal: observed.length
+  };
+}
 
 function guardKeyed(
   given: unknown,
@@ -290,20 +316,24 @@ function guardKeyed(
     }
     if (typeof item.key !== "string" || !allowed.has(item.key)) {
       dropped.push({ part, refusal: "NOT_ON_LIST" });
-      observe?.({ part, key: observedKey(item.key) });
+      observe?.({ part, refusal: "NOT_ON_LIST", key: observedKey(item.key) });
       continue;
     }
+    // from here the key is one the caller sent
     const confidence = oneOf(CONFIDENCES, item.confidence);
     if (confidence === null) {
       dropped.push({ part, refusal: "BAD_CONFIDENCE" });
+      observe?.({ part, refusal: "BAD_CONFIDENCE", key: item.key });
       continue;
     }
     if (kept.some((k) => k.key === item.key)) {
       dropped.push({ part, refusal: "DUPLICATE" });
+      observe?.({ part, refusal: "DUPLICATE", key: item.key });
       continue;
     }
     if (kept.length === MAX_TAGS_PER_KIND) {
       dropped.push({ part, refusal: "TOO_MANY" });
+      observe?.({ part, refusal: "TOO_MANY", key: item.key });
       continue;
     }
     kept.push({ key: item.key, confidence });
@@ -336,6 +366,7 @@ export function guardMediaTags(
   for (const tag of keyedTaxa) {
     if (ancestorsOfGiven.has(tag.key)) {
       dropped.push({ part: "taxa", refusal: "PARENT_OF_GIVEN" });
+      observe?.({ part: "taxa", refusal: "PARENT_OF_GIVEN", key: tag.key });
       continue;
     }
     // the level is the list's, never the model's word
@@ -351,9 +382,11 @@ export function guardMediaTags(
     if (!isRecord(given)) dropped.push({ part: "scene", refusal: "NOT_AN_OBJECT" });
     else if (typeof given.key !== "string" || !sceneList.some((k) => k.key === given.key)) {
       dropped.push({ part: "scene", refusal: "NOT_ON_LIST" });
-      observe?.({ part: "scene", key: observedKey(given.key) });
-    } else if (confidence === null) dropped.push({ part: "scene", refusal: "BAD_CONFIDENCE" });
-    else scene = { key: given.key, confidence };
+      observe?.({ part: "scene", refusal: "NOT_ON_LIST", key: observedKey(given.key) });
+    } else if (confidence === null) {
+      dropped.push({ part: "scene", refusal: "BAD_CONFIDENCE" });
+      observe?.({ part: "scene", refusal: "BAD_CONFIDENCE", key: given.key });
+    } else scene = { key: given.key, confidence };
   }
 
   const quality = isRecord(raw.quality) ? raw.quality : {};
