@@ -6,6 +6,8 @@ import {
   PRODUCT_SEARCH_TIMEOUT_MS,
   PRODUCT_SEARCH_TOKEN_ENV,
   productSearchConfig,
+  PRODUCT_SEARCH_MAX_QUERY,
+  searchableQuery,
   searchProducts
 } from "./product-search.js";
 import { OPENAI_TIMEOUT_MS_ENV } from "./ai-provider.js";
@@ -115,6 +117,39 @@ describe("searchProducts", () => {
     assert.equal(await asked("kovacs@example.hu 06301234567"), "-");
     // an article number is no contact
     assert.equal(await asked("8435291801593 vagy 700621898115?"), "8435291801593 vagy 700621898115?");
+  });
+
+  it("a long message: its last question is asked, cut between words, and never more than the OS takes", () => {
+    const story = "Tavaly óta van egy 250 literes tengeri akváriumom, és eddig minden rendben volt vele. ".repeat(4);
+    const long = "Tunze ".repeat(60);
+
+    // up to the limit nothing changes, however many questions there are
+    const whole = `Van Tunze hűtő? ${"a".repeat(PRODUCT_SEARCH_MAX_QUERY - 16)}`;
+    assert.equal(whole.length, PRODUCT_SEARCH_MAX_QUERY);
+    assert.equal(searchableQuery(whole), whole);
+
+    for (const [message, asked] of [
+      [`Mit tegyek? ${story}Mennyibe kerül a Tunze 7028.900 hűtő? Köszönöm!`, "Mennyibe kerül a Tunze 7028.900 hűtő?"],
+      [`${story}\nVan Jecod DCP-6500?!\nÜdv: Kati`, "Van Jecod DCP-6500?!"],
+      // neither an address nor a lone mark is a question
+      [`Van Tunze hűtő? ${story}Itt láttam: https://example.hu/a?id=5. ??`, "Van Tunze hűtő?"],
+      // a word longer than all of it is cut where it must be
+      ["x".repeat(300), "x".repeat(PRODUCT_SEARCH_MAX_QUERY)]
+    ] as const)
+      assert.equal(searchableQuery(message), asked);
+
+    // no question: the beginning; a long question: its own beginning; whole words both times
+    assert.equal(searchableQuery(long), "Tunze ".repeat(33).trim());
+    assert.equal(searchableQuery(`${story}Van ${long}?`), `Van ${"Tunze ".repeat(32)}`.trim());
+    // a word that ends exactly at the limit stays
+    assert.equal(searchableQuery("abcd ".repeat(39) + "abcde vége ennek itt"), "abcd ".repeat(39) + "abcde");
+  });
+
+  it("the contact goes before the cut, so no half of it is left at the edge", () => {
+    for (const before of [180, 185, 190, 195]) {
+      const asked = searchableQuery(`${"a".repeat(before)} 06 30 123 4567 ${"b".repeat(40)}`);
+      assert.doesNotMatch(asked, /\d/, String(before));
+    }
   });
 
   it("forwards the projection UNCHANGED", async () => {
