@@ -92,6 +92,31 @@ describe("searchProducts", () => {
     assert.equal(JSON.stringify(outcome).includes(TOKEN), false);
   });
 
+  it("no e-mail address and no telephone number travels in the address of the request", async () => {
+    const asked = async (query: string) => {
+      const { impl, calls } = recordingFetch(() => json(projection));
+      // the switch of the MODEL's input opens nothing here
+      await searchProducts(
+        { query },
+        { environment: { ...environment, AI_CHAT_MASK_CONTACTS: "false" }, fetchImpl: impl }
+      );
+      assert.equal(calls.length, 1);
+      const url = decodeURIComponent(calls[0]!.url);
+      assert.doesNotMatch(url, /kovacs|example\.hu|123.?4567|elérhetőség/i, query);
+      return new URL(calls[0]!.url).searchParams.get("q")!.replace(/\s+/g, " ");
+    };
+
+    assert.equal(
+      await asked("Van Tunze hűtő? Írj a kovacs@example.hu címre!"),
+      "Van Tunze hűtő? Írj a címre!"
+    );
+    assert.equal(await asked("Jecod DCP-6500, +36 30 123 4567"), "Jecod DCP-6500,");
+    // the OS refuses an empty question, and a refusal is told as an outage
+    assert.equal(await asked("kovacs@example.hu 06301234567"), "-");
+    // an article number is no contact
+    assert.equal(await asked("8435291801593 vagy 700621898115?"), "8435291801593 vagy 700621898115?");
+  });
+
   it("forwards the projection UNCHANGED", async () => {
     /**
      * The point of the whole module. If this side started sorting, filtering
