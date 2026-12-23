@@ -83,6 +83,26 @@ export interface ProductSearchOptions {
   timeoutMs?: number;
 }
 
+/** The longest question the OS takes (its `AiProductSearchController`); a longer one is refused, and the model would be told of an outage. */
+export const PRODUCT_SEARCH_MAX_QUERY = 200;
+
+/**
+ * A LONG MESSAGE (the chat takes 4000 characters): the question seldom stands at its beginning, so the LAST sentence with a question
+ * mark is asked, and the beginning only when there is none (acrobot 79783). Either is cut between two words.
+ */
+function shortEnough(text: string): string {
+  if (text.length <= PRODUCT_SEARCH_MAX_QUERY) return text;
+  const question = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    // a "?" inside a web address asks nothing, and a lone "?" holds nothing to search for
+    .filter((sentence) => /\?(?![\p{L}\p{N}])/u.test(sentence) && /[\p{L}\p{N}]/u.test(sentence))
+    .at(-1);
+  const asked = (question ?? text).trim();
+  if (asked.length <= PRODUCT_SEARCH_MAX_QUERY) return asked;
+  const cut = asked.slice(0, PRODUCT_SEARCH_MAX_QUERY + 1).search(/\s+\S*$/);
+  return asked.slice(0, cut > 0 ? cut : PRODUCT_SEARCH_MAX_QUERY);
+}
+
 /**
  * THE QUESTION WITHOUT CONTACT DATA (card c5c07674). It travels in the address of the request, and an address may be written to the
  * access log of any server on the way. So an e-mail address or a Hungarian telephone number never leaves here, whatever
@@ -95,7 +115,8 @@ export interface ProductSearchOptions {
  */
 export function searchableQuery(message: string): string {
   const { text } = maskContacts(message);
-  return text.replaceAll(CONTACT_PLACEHOLDER, " ").trim() || "-";
+  // the contact goes first: a cut in the middle of one would leave a half the mask does not know
+  return shortEnough(text.replaceAll(CONTACT_PLACEHOLDER, " ").trim()) || "-";
 }
 
 /**
