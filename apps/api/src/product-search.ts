@@ -18,6 +18,8 @@
  * relevance. The projection travels through unchanged.
  */
 
+import { CONTACT_PLACEHOLDER, maskContacts } from "./contact-mask.js";
+
 /** The OS endpoint, as `acropora-os` defines it. */
 export const PRODUCT_SEARCH_PATH = "/integrations/ai-product-search";
 
@@ -82,6 +84,21 @@ export interface ProductSearchOptions {
 }
 
 /**
+ * THE QUESTION WITHOUT CONTACT DATA (card c5c07674). It travels in the address of the request, and an address may be written to the
+ * access log of any server on the way. So an e-mail address or a Hungarian telephone number never leaves here, whatever
+ * `AI_CHAT_MASK_CONTACTS` says: that switch is about the model's input. The contact is taken out, not replaced by the mask's
+ * placeholder: the OS requires every word, so "[elérhetőség]" would turn a good question into no hit. What the mask does not know
+ * (a foreign number, a name) stays, as in `contact-mask.ts`.
+ *
+ * Nothing but a contact leaves a lone "-": the OS answers a question without letters with its own empty result, and an empty `q`
+ * would come back as a refusal and be told to the model as an outage.
+ */
+export function searchableQuery(message: string): string {
+  const { text } = maskContacts(message);
+  return text.replaceAll(CONTACT_PLACEHOLDER, " ").trim() || "-";
+}
+
+/**
  * Runs one catalogue search through the OS.
  *
  * The result is typed as `unknown` on purpose. The projection's shape is the
@@ -110,7 +127,7 @@ export async function searchProducts(
     };
   }
 
-  const query = new URLSearchParams({ q: input.query });
+  const query = new URLSearchParams({ q: searchableQuery(input.query) });
 
   if (input.limit !== undefined) query.set("limit", String(input.limit));
 
