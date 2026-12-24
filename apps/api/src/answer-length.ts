@@ -4,9 +4,11 @@
  *
  * TWICE WHAT WAS EVER NEEDED: the longest of the 747 stored question-set and measurement answers has 7910 characters, the largest of the 177 measured calls 2706
  * output tokens (2.4 to 2.7 characters each). Tokens alone are no bound for the characters (one can be a long run of the same letter), so there are two numbers.
- * THE PROVIDER COUNTS REASONING IN THE OUTPUT TOKENS: today's model spends none here; one that does needs a larger number.
+ * THE PROVIDER COUNTS REASONING IN THE OUTPUT TOKENS: a model that thinks (`chat-model.ts`) has ten thousand more for it, or the thinking could leave no room for the
+ * answer. What the customer gets is bounded by the characters either way.
  */
 export const MAX_ANSWER_TOKENS = 6_000;
+export const MAX_ANSWER_TOKENS_WITH_REASONING = 16_000;
 export const MAX_ANSWER_CHARACTERS = 16_000;
 
 export const ANSWER_CUT_NOTE = "A válasz itt félbeszakadt, mert túl hosszú lett. Kérdezz rá arra a részre, amelyik érdekel, és onnan folytatom.";
