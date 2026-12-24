@@ -78,7 +78,7 @@ export const MISSING_PACK_INSTRUCTIONS = [
   NO_PRICE_WITHOUT_DATA
 ].join("\n");
 
-/** They ask for another pack, and what they asked before fits several products (barracuda, #167). "We did not find it" would not be true here: nothing was searched. */
+/** They ask for another pack, what they asked before fits several products, and only one of those has it (card 2ff265ed). */
 export const PACK_OF_ONE_RULES = [
   "A vásárló az előbb kérdezett termék MÁSIK KISZERELÉSÉT kérdezi. Az előző kérdésére több",
   "különböző termék is illik, és a kért kiszerelést ezek közül CSAK az alábbiból találtuk.",
@@ -87,6 +87,7 @@ export const PACK_OF_ONE_RULES = [
   "  lássa, melyikről beszélsz.",
   "- Adagot ne mondj."
 ].join("\n");
+/** The same, when more than one of them has the pack, or it was not searched for. "We did not find it" would not be true here (barracuda, #167). */
 export const UNCLEAR_PACK_INSTRUCTIONS = [
   "A vásárló egy MÁSIK KISZERELÉST kérdez, de az előző kérdésére TÖBB KÜLÖNBÖZŐ TERMÉK is",
   "illik, ezért nem tudjuk, melyiknek a kiszerelésére gondol.",

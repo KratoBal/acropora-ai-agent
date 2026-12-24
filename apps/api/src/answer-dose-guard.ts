@@ -446,7 +446,7 @@ const SALE = /\b(?:ar(?:a(?:t|rol|val|nak|ra|ban)?|ai\w*|on|ban|rol|ak|at|u)?|ft
 /** Beside `SALE`, what makes the line before a list or a bare name an offer. */
 const OFFER = /\b(?:kinalat\w*|valaszthat\w*|valtozat\w*|talalat\w*|talaltam|termekek(?:et)?|products?)\b/;
 /** What a product is, in the plain form. A noun that is missing here is a refusal too many. */
-export const PRODUCT_NOUN =
+const PRODUCT_NOUN =
   /(?:\b(?:so|szer|por|gel)|tap|taplalek|eleseg|keszitmeny|adalek|kiegeszito|oldat|koncentratum|folyadek|termek|kultura|teszt|keszlet|keverek|koktel|kondicionalo|ragaszto|vitamin|aminosav|plankton|pumpa|szivattyu|aramoltato|lehabzo|szuro|toltet|lampa|vilagitas|eszkoz|keszulek|muszer|mero|kevero|egyseg|konzol|\b[a-z]*elem|(?<!ig )tarto)(?![a-z])/;
 /** The noun followed by one of these is a place or a time, not what the product is ("egy nagyobb szűrő mellett"). */
 const NOT_BESIDE = /^[a-z]*\s+(?:mellett|melle|mogott|moge|alatt|ala|folott|fole|korul|kozott|koze|fele)\b/;

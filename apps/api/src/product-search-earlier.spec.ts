@@ -185,6 +185,11 @@ describe("the search of a question that names no product", () => {
           const turn = await searchProductsForTurn(ASKS_25, [SALT], both("salt", order).search);
           assert.deepEqual(turn, { outcome: many("Aquaforest Reef Salt - Tengeri só 25kg (doboz)"), fromEarlierQuestion: false, withoutDoses: true, packOfOne: true });
         });
+      it("the model gets it without the dose it may not tell", async () => {
+        const pack = { name: "Aquaforest Reef Salt - Tengeri só 25kg (doboz)", price: { gross: 41000 } };
+        const { search } = catalogue({ [SALT]: many(...salts), "Aquaforest Reef Salt Tengeri só": { ok: true, result: { hits: [{ ...pack, knowledge: [{ field: "dosing", value: "1 g/1 L" }] }] } } });
+        assert.deepEqual((await searchProductsForTurn(ASKS_25, [SALT], search)).outcome, { ok: true, result: { hits: [pack] } });
+      });
       it("a plus is not chosen for them, and no pack at all is said so", async () => {
         assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("plus").search), unclear);
         assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("none").search), { ...unclear, noPack: "missing" });
@@ -211,14 +216,22 @@ describe("the search of a question that names no product", () => {
         const { search } = catalogue({ [said]: many(...names.map((name) => `${name} 10ml`)), ...Object.fromEntries(names.map((name) => [name, many(`${name} 50ml`)])) });
         assert.deepEqual(await searchProductsForTurn("És az 50 ml-es?", [said], search), { outcome: many(`${wanted} 50ml`), fromEarlierQuestion: false });
       }
-      // here the "a" is an article, and says neither
-      const ion = "Mennyibe kerül a Modern Reef Ion-X gyanta 10ml?";
-      const { search } = catalogue({
-        [ion]: many("Modern Reef ION-X B gyanta 10ml", "Modern Reef Ion-X A gyanta 10ml"),
-        "Modern Reef ION-X B gyanta": many("Modern Reef ION-X B gyanta 50ml"),
-        "Modern Reef Ion-X A gyanta": many("Modern Reef Ion-X A gyanta 50ml")
-      });
-      assert.deepEqual(await searchProductsForTurn("És az 50 ml-es?", [ion], search), unclear);
+      // here the "a" is an article, and says neither; at the start of a sentence too (barracuda on #174: the A's price and dose went out)
+      const knowledge = [{ field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }, { field: "dosing", value: "1 ml/100 L/day", source: "MANUFACTURER_PAGE" }];
+      const pack = (letter: string, size: string) => ({ ok: true as const, result: { hits: [{ name: `Modern Reef Ion-X ${letter} gyanta ${size}`, knowledge }] } });
+      for (const [ion, dose] of [
+        ["Mennyibe kerül a Modern Reef Ion-X gyanta 10ml?", false],
+        ["Szia! A Modern Reef Ion-X gyanta 10ml mennyibe kerül?", false],
+        ["Jó napot. A Modern Reef Ion-X gyanta 10ml érdekel.", false],
+        ["Érdekel A Modern Reef Ion-X gyanta 10ml", false],
+        ["Szia! A Modern Reef Ion-X A gyanta 10ml mennyibe kerül?", true]
+      ] as const) {
+        const [a, b] = [pack("A", "10ml"), pack("B", "10ml")];
+        const { search } = catalogue({ [ion]: { ok: true, result: { hits: [...b.result.hits, ...a.result.hits] } }, "Modern Reef Ion-X B gyanta": pack("B", "50ml"), "Modern Reef Ion-X A gyanta": pack("A", "50ml") });
+        const priced = await searchProductsForTurn("És az 50 ml-es?", [ion], search);
+        assert.deepEqual(priced, dose ? { outcome: pack("A", "50ml"), fromEarlierQuestion: false } : unclear, ion);
+        assert.deepEqual((await searchProductsForTurn("És hogyan adagoljam?", [ion], search)).dose?.names, dose ? ["Modern Reef Ion-X A gyanta 10ml"] : undefined, ion);
+      }
     });
 
     /*
@@ -229,7 +242,8 @@ describe("the search of a question that names no product", () => {
       for (const [said, hit, line] of [
         ["Mennyibe kerül a Fauna Marin Trace 1 Metallic 250ml?", "Fauna Marin Trace 2 Metallic", "Fauna Marin Trace 2 Metallic"],
         ["Mennyibe kerül a Modern Reef Cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
-        ["mennyibe kerül a modern reef cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"]
+        ["mennyibe kerül a modern reef cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
+        ...["teszt", "lámpa", "pumpa", "tartó"].map((article) => [`Mennyibe kerül az Aquaforest Kalium ${article} 250ml?`, "Aquaforest Kalium", "Aquaforest Kalium"] as const)
       ] as const) {
         const knowledge = [{ field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }, { field: "dosing", value: "1 ml/100 L/day", source: "MANUFACTURER_PAGE" }];
         const found: ProductSearchOutcome = { ok: true, result: { hits: [{ name: `${hit} 250ml`, knowledge }] } };

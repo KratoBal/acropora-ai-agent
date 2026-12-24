@@ -1,4 +1,3 @@
-import { PRODUCT_NOUN } from "./answer-dose-guard.js";
 import { classifyProductContext } from "./product-context.js";
 import { isPackOf, isSameProduct, lineName, lineOf, sizesOf, withoutSizes } from "./product-pack.js";
 import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
@@ -193,6 +192,12 @@ export interface TurnSearch {
   packOfOne?: true;
 }
 
+/** The hits without what we know of their dosing: no dose may be told, so the model does not get one it would have to leave out. */
+const withoutKnowledge = (outcome: ProductSearchOutcome): ProductSearchOutcome => {
+  if (!outcome.ok) return outcome;
+  const { hits } = outcome.result as { hits: object[] };
+  return { ok: true, result: { ...(outcome.result as object), hits: hits.map((hit) => Object.fromEntries(Object.entries(hit).filter(([key]) => key !== "knowledge"))) } };
+};
 const onlyHits = (outcome: ProductSearchOutcome, keep: (name: string) => boolean): ProductSearchOutcome => {
   if (!outcome.ok) return outcome;
   const { hits } = outcome.result as { hits?: unknown };
@@ -247,10 +252,20 @@ export async function searchProductsForTurn(
   return nothing;
 }
 
-/** Does the question say the whole name of the product? "Bio S" does it for the Bio S, and not for the Pro Bio S. The "a" of "Ion-X A" is an article unless it is a capital inside. */
+/**
+ * What a food or an additive may be called without its name saying it. A test, a set, a lamp or a pump is not here: "Kalium teszt" is another article than the Kalium, and had its
+ * price and dose (barracuda on #174).
+ */
+const KIND_OF_PRODUCT = /(?:tap|taplalek|eleseg|aminosav|vitamin|adalek|kiegeszito|keszitmeny)$/;
+/**
+ * The letter of "Ion-X A" and "Component A", which is a capital right after a word of the product's name. Any other "A" is the article: "Szia! A Modern Reef Ion-X ioncserélő
+ * gyanta" says neither the A nor the B (barracuda on #174).
+ */
+const saysLetterA = (question: string, line: ReadonlySet<string>): boolean => [...question.matchAll(/([\p{L}\d]+)[ \t-]+A(?![\p{L}\d])/gu)].some(([, before]) => line.has(fold(before!)));
+/** Does the question say the whole name of the product? "Bio S" does it for the Bio S, and not for the Pro Bio S. */
 const saysWholeName = (question: string, name: string): boolean =>
-  [...lineOf(name)].every((word) =>
-    word === "a" ? /\sA(?![\p{L}\d])/u.test(question) : word === "plus" ? /\p{L}\+|\bplus/iu.test(question) : wordsOf(question).some((asked) => isWordOf([word], asked))
+  [...lineOf(name)].every((word, _index, line) =>
+    word === "a" ? saysLetterA(question, new Set(line)) : word === "plus" ? /\p{L}\+|\bplus/iu.test(question) : wordsOf(question).some((asked) => isWordOf([word], asked))
   );
 
 /**
@@ -272,7 +287,7 @@ function productsMeant(question: string, names: readonly string[]): string[][] {
   }
   if (meant.length > 0) return products;
   const lacks = wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word) && !word.startsWith("kiszerel") && !PACK_WORDS.has(word) && !names.some((name) => isWordOf(wordsOf(name), word)));
-  return products.length === 1 && lacks.every((word) => PRODUCT_NOUN.test(word)) ? products : [];
+  return products.length === 1 && lacks.every((word) => KIND_OF_PRODUCT.test(word)) ? products : [];
 }
 /** The hits the question can mean, when they are all packs of one product; null when they are not. */
 function productMeant(question: string, names: readonly string[]): string[] | null {
@@ -312,5 +327,5 @@ async function otherPacks(
   const having = packs.filter((pack) => classifyProductContext(pack) === "hits");
   if (having.length === 0) return { outcome: packs[0]! };
   const plus = /\p{L}\+/u;
-  return having.length === 1 && (plus.test(question) || !hitNames(having[0]!).some((name) => plus.test(name))) ? { outcome: having[0]!, oneOf: true } : null;
+  return having.length === 1 && (plus.test(question) || !hitNames(having[0]!).some((name) => plus.test(name))) ? { outcome: withoutKnowledge(having[0]!), oneOf: true } : null;
 }
