@@ -321,9 +321,10 @@ const FISH = /\bhal(?:ak|aknak|nak|at|akat)?\b/;
 function isFeeding(s: string, after: string, answer: string, names: readonly string[]): boolean {
   if (!FISH.test(s) && (/korall|polip|\b[sl]ps\b/.test(fold(answer)) || saysAnyOf(answer, names))) return false;
   const ofFood = (text: string) => (text.match(/[a-z]+/g) ?? []).every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(text);
-  const eatsUp = (text: string) => FEEDS.test(text) || (text.match(/[a-z]+/g) ?? []).some((word) => EATS_UP.test(word));
+  const eatsUp = (text: string) => (text.match(/[a-z]+/g) ?? []).some((word) => EATS_UP.test(word));
   // "Kifejlett halaknak általában napi 1–2 kis adag elég; egyszerre csak annyit adj, amennyit ... elfogyasztanak": a semicolon parts them (acrobot 80716)
-  return ofFood(s) && (eatsUp(s) || (FISH.test(s) && eatsUp(after) && ofFood(after)));
+  // but feeding said in the next sentence is no word on this one: "A Cupramine gyógyszer. A halaknak napi 2 adag elég. Naponta kétszer etess." (barracuda on #185)
+  return ofFood(s) && (FEEDS.test(s) || eatsUp(s) || (FISH.test(s) && eatsUp(after) && ofFood(after)));
 }
 /**
  * ADVICE ABOUT DOSING WITH NO AMOUNT IN IT tells no dose: "más adag kell egy alacsony szint korrigálásához, mint a napi fogyás pótlásához" cost two of three good answers on calcium
