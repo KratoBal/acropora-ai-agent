@@ -353,23 +353,47 @@ const isTestStep = (s: string, volumes: number, periods: number) =>
  * WHAT IS TAKEN OUT: the full name of a hit as it stands, and a size the hit's name carries, written right after a word of that same name ("Energy (50 ml)")
  * or after another such size ("50 ml, 250 ml"). An amount the name does not carry stays, and so does one with a case ending ("50 ml-t"): that is a thing given.
  *
- * AND ONLY WHERE THE SENTENCE CANNOT BE A DOSE WITHOUT IT. The name's size is still an amount beside a period, a water volume, a dosing verb, a word of
- * how often or how much, or a place it goes INTO ("Aquaforest Energy 50 ml naponta"): there the sentence is read as it was, size included. What the product
- * is FOR ("korallokhoz", "akváriumhoz") is no such place: it stands in the first sentence of nearly every answer.
- * THE SENTENCE THAT SAYS WHAT THE PRODUCT IS ("A <name 100ml> egy kompakt áramoltató, 40–500 literes akváriumokhoz") may carry a tank's size (the adjective) or
- * an into-word ("a pohárba töltött vizet"), not both: "az Energy 50 ml egy 200 literes akváriumba" is a dose with its verb left out.
+ * AND ONLY WHERE THE SENTENCE ITSELF SHOWS THAT IT IS NO DOSE (barracuda on #164). A first version took the size out unless a listed word spoke of a dose,
+ * and "Energy 50 ml minden etetéskor", "Mérj ki Energy 50 ml mennyiséget" went out: a missing word was a dose let out. Now a missing word is a refusal too many.
+ * It has to speak of the SALE (price, stock, pieces, order, pack), or say WHAT THE PRODUCT IS ("az Energy 50 ml egy koralltáp": after "egy" a product's noun, so
+ * "egy 200 literes akváriumhoz", "egy etetés" and "egy átlagos medencének" are doses). A list item or a bare name shows nothing, so the line before it has to:
+ * "Raktáron van:", "A kínálatunkban:"; "A heti terv" does not.
+ *
+ * AND STILL NOTHING IN IT MAY SPEAK OF A DOSE: a period, a water volume, a dosing verb, how often or how much, or a place it goes INTO. What the product is FOR
+ * ("korallokhoz", "akváriumhoz") is no such place. The sentence that says what the product is may carry a tank's size (the adjective) or an into-word, not both.
  * The other exception is the dose heading, "<name 1000 ml> adagolása: 0,5 ml / 100 liter / nap": the amount after it passes only with its own full match to
- * the catalogue. A LIST ITEM IS READ WITH ITS HEADING ("Napi adagok:" and below it "- Aquaforest Energy 50 ml"): under a heading that speaks of a dose no size
- * is taken out. Nothing else may stand between the two ("Energy 50 ml és AMIN 0,5 ml naponta 100 literre" would lend the first one the second one's dose).
+ * the catalogue. Nothing else may stand between the two ("Energy 50 ml és AMIN 0,5 ml naponta 100 literre" would lend the first one the second one's dose).
  */
 const SIZE = `(\\d+(?:[.,]\\d+)?)\\s*(ml|csepp\\w*|drops?|g|gramm?|kg)`;
 const SIZE_END = "(?![a-z0-9])(?!-?(?:[aeo]?t|nyi|b[ao]l|b[eo]l|r[ae]|v[ae]l|mal|mel|enkent)\\b)";
-const HOW_MUCH = /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|each|per|use)\b/;
+const SALE = /\b(?:ar(?:a(?:t|rol|val|nak|ra|ban)?|ai\w*|on|ban|rol|ak|at|u)?|ft|forint\w*|huf|keszlet\w*|raktar\w*|db|darab\w*|rendelhet\w*|kaphat\w*|kiszereles\w*|kategoria\w*|elerheto\w*|cikkszam\w*|nev|melyikre gondol\w*|prices?|stock)\b/;
+/** Beside `SALE`, what makes the line before a list or a bare name an offer. */
+const OFFER = /\b(?:kinalat\w*|valaszthat\w*|valtozat\w*|talalat\w*|talaltam|termekek(?:et)?|products?)\b/;
+/** What a product is, in the plain form. A noun that is missing here is a refusal too many. */
+const PRODUCT_NOUN =
+  /(?:\b(?:so|szer|por|gel)|tap|taplalek|eleseg|keszitmeny|adalek|kiegeszito|oldat|koncentratum|folyadek|termek|kultura|teszt|keszlet|keverek|koktel|kondicionalo|ragaszto|vitamin|aminosav|plankton|pumpa|szivattyu|aramoltato|lehabzo|szuro|toltet|lampa|vilagitas|eszkoz|keszulek|muszer|mero|kevero|egyseg|konzol|\b[a-z]*elem|(?<!ig )tarto)(?![a-z])/;
+/** What may not stand between "egy" and that noun: whom or how much it is given ("egy átlagos medencének, ez a koralltáp", "egy etetésnyi koralltáp"). */
+const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+valo\b))\b/;
+const HOW_MUCH =
+  /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|minden (?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
 const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b/;
-const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\b/;
+const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\s+(?:\d+(?:[.,]\d+)?\s*(?:ml|k?g)-[aeo]s\s+)?((?:(?!\b(?:ami(?:t|vel|nek|re)?|amely\w*|ez)\b)[^\d;:.])*)/;
 const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
 const DOSE_HEADING = /^[^,;+]*\u00a7[^,;+\d]*(?:adagolas\w*|adagja|:)[^,;+\d]*$/;
+const LIST_ITEM = /^\s*(?:[-*+\u2022\u2013]|\d{1,2}[.)])\s/;
+const SHORT_ITEM = /^[^a-z]*(?:[a-z]+[^a-z\d]*){1,4}$/;
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const timedOrPerVolume = (text: string) =>
+  [...text.matchAll(VOLUME)].length > 0 || Object.values(PERIOD).some((period) => period.test(text));
+const CONTAINS = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;:]{0,60}\btartalmaz\b/;
+/** "Az Energy 50 ml egy koralltáp ...", "Az Energy 50 ml aminosavakat tartalmaz": the sentence says what the product is. */
+function saysWhatItIs(masked: string): boolean {
+  if (CONTAINS.test(masked)) return true;
+  const phrase = DEFINITION.exec(masked)?.[1] ?? "";
+  const noun = PRODUCT_NOUN.exec(phrase);
+  return noun !== null && !GIVEN_TO.test(phrase.slice(0, noun.index + noun[0].length));
+}
+const speaksOfDose = (text: string) => DOSING_VERB.test(text) || HOW_MUCH.test(text) || timedOrPerVolume(text);
 
 function hitNamesOf(outcome: ProductSearchOutcome): string[] {
   if (!outcome.ok) return [];
@@ -381,8 +405,17 @@ function hitNamesOf(outcome: ProductSearchOutcome): string[] {
     .map((name) => fold(name).trim());
 }
 
-/** The sentence without the pack sizes that belong to a hit's name; the sentence as it was when it may be a dose. */
-function withoutPackSizes(sentence: string, names: readonly string[]): string {
+function isBareName(sentence: string, names: readonly string[]): boolean {
+  const nameWords = new Set(names.flatMap((name) => name.match(/[a-z]+/g) ?? []));
+  return (sentence.match(/[a-z]+/g) ?? []).every((word) => nameWords.has(word) || word === "ml" || word === "g" || word === "kg");
+}
+
+/** The sentence without the pack sizes that belong to a hit's name; the sentence as it was unless it shows that it is no dose. `around` is what stands beside it: whether it is a list item, the last line or sentence before it that was none, whether a list came between them, and the next one. */
+function withoutPackSizes(
+  sentence: string,
+  names: readonly string[],
+  { listItem, before, listBetween, after }: { listItem: boolean; before: string; listBetween: boolean; after: string }
+): string {
   let masked = sentence;
   for (const name of names) {
     const parts = name.split(/\s+/).map(escaped);
@@ -400,27 +433,23 @@ function withoutPackSizes(sentence: string, names: readonly string[]): string {
     }
   }
   if (masked === sentence) return sentence;
-  const timedOrPerVolume = (text: string) =>
-    [...text.matchAll(VOLUME)].length > 0 || Object.values(PERIOD).some((period) => period.test(text));
+  const bare = isBareName(masked, names);
+  if ((listItem || bare || (!listBetween && /:\s*$/.test(before))) && speaksOfDose(before)) return sentence;
   const [amount] = masked.matchAll(AMOUNT);
   if (amount) {
-    const before = masked.slice(0, amount.index);
-    const heading = DOSE_HEADING.test(before) && !/\b(?:es|plusz|illetve|meg)\b/.test(before) && !timedOrPerVolume(before);
+    const upTo = masked.slice(0, amount.index);
+    const heading = DOSE_HEADING.test(upTo) && !/\b(?:es|plusz|illetve|meg)\b/.test(upTo) && !timedOrPerVolume(upTo);
     return heading && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
   }
   if (DOSING_VERB.test(masked) || HOW_MUCH.test(masked)) return sentence;
   const withoutTanks = masked.replace(TANK_OR_FLOW, " ");
-  const definition = DEFINITION.test(masked) && !(INTO.test(masked) && withoutTanks !== masked);
-  if (definition) return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;
-  return timedOrPerVolume(masked) || INTO.test(masked) ? sentence : masked;
+  if (saysWhatItIs(masked) && !(INTO.test(masked) && withoutTanks !== masked))
+    return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;
+  if (timedOrPerVolume(masked) || INTO.test(masked)) return sentence;
+  // a bare name that opens the answer is a title: the line under it shows what it is about
+  const title = bare && before === "" && SALE.test(after) && !speaksOfDose(after);
+  return SALE.test(masked) || title || ((listItem || bare) && (SALE.test(before) || OFFER.test(before))) ? masked : sentence;
 }
-
-const LIST_ITEM = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s/;
-const speaksOfDose = (heading: string) =>
-  DOSING_VERB.test(heading) ||
-  HOW_MUCH.test(heading) ||
-  PER_VOLUME.test(heading) ||
-  Object.values(PERIOD).some((period) => period.test(heading));
 
 /**
  * THE SIZE OF AN ANSWER, TWO NUMBERS AND NO TEXT (task t-20261117-csere-elotti-meret; acrobot 55186): how long it was and how many sentences it had,
@@ -455,11 +484,22 @@ export function guardAnswerDoses(
   const facts = fixedDosesOf(outcome);
   const names = hitNamesOf(outcome);
   let statements = 0;
-  let heading = "";
-  for (const raw of sentences(answer)) {
-    const plain = fold(markSeriesNames(raw)).replace(EMPHASIS, "");
-    if (!LIST_ITEM.test(raw)) heading = /:\s*$/.test(plain) ? plain : "";
-    const folded = withoutPackSizes(plain, speaksOfDose(heading) ? [] : names).replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ");
+  let before = "";
+  const all = sentences(answer);
+  const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
+  for (const [index, raw] of all.entries()) {
+    const plain = plainOf(raw);
+    const listItem = LIST_ITEM.test(raw);
+    const folded = withoutPackSizes(plain, names, {
+      listItem,
+      before,
+      listBetween: LIST_ITEM.test(all[index - 1] ?? ""),
+      after: plainOf(all[index + 1] ?? "")
+    }).replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ");
+    // a bare name takes over what the line before it said, for the next name
+    if (!listItem && !isBareName(plain, names)) before = plain;
+    // a heading inside the list ("- Reggel:", "- Adagolás") is read together with the one over the list
+    else if (listItem && (/:\s*$/.test(plain) || (SHORT_ITEM.test(plain) && speaksOfDose(plain)))) before = `${plain} ${before}`;
     const s = (LIME.test(folded) ? folded : folded.replace(WORD_MULTIPLY, " ")).replace(RANGE, "");
     const amounts = [...s.matchAll(AMOUNT)];
     const volumes = [...s.matchAll(VOLUME)];
