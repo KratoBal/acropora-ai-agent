@@ -346,6 +346,83 @@ const isTestStep = (s: string, volumes: number, periods: number) =>
   !namesOtherTarget(s);
 
 /**
+ * THE PACK SIZE IN THE PRODUCT'S OWN NAME IS NO DOSE (card c5c07674; acrobot 80074, 80090). "Az Aquaforest Energy 50ml közeli lejáratú árát most nem látom"
+ * was replaced by the dosage refusal in 11 of 12 answers to a price or stock question: the "50ml" of the name read as an amount. Measured on the 1983
+ * active products of the test OS: the full name in a plain price sentence set the guard off for 508 of them.
+ *
+ * WHAT IS TAKEN OUT: the full name of a hit as it stands, and a size the hit's name carries, written right after a word of that same name ("Energy (50 ml)")
+ * or after another such size ("50 ml, 250 ml"). An amount the name does not carry stays, and so does one with a case ending ("50 ml-t"): that is a thing given.
+ *
+ * AND ONLY WHERE THE SENTENCE CANNOT BE A DOSE WITHOUT IT. The name's size is still an amount beside a period, a water volume, a dosing verb, a word of
+ * how often or how much, or a place it goes INTO ("Aquaforest Energy 50 ml naponta"): there the sentence is read as it was, size included. What the product
+ * is FOR ("korallokhoz", "akváriumhoz") is no such place: it stands in the first sentence of nearly every answer.
+ * THE SENTENCE THAT SAYS WHAT THE PRODUCT IS ("A <name 100ml> egy kompakt áramoltató, 40–500 literes akváriumokhoz") may carry a tank's size (the adjective) or
+ * an into-word ("a pohárba töltött vizet"), not both: "az Energy 50 ml egy 200 literes akváriumba" is a dose with its verb left out.
+ * The other exception is the dose heading, "<name 1000 ml> adagolása: 0,5 ml / 100 liter / nap": the amount after it passes only with its own full match to
+ * the catalogue. A LIST ITEM IS READ WITH ITS HEADING ("Napi adagok:" and below it "- Aquaforest Energy 50 ml"): under a heading that speaks of a dose no size
+ * is taken out. Nothing else may stand between the two ("Energy 50 ml és AMIN 0,5 ml naponta 100 literre" would lend the first one the second one's dose).
+ */
+const SIZE = `(\\d+(?:[.,]\\d+)?)\\s*(ml|csepp\\w*|drops?|g|gramm?|kg)`;
+const SIZE_END = "(?![a-z0-9])(?!-?(?:[aeo]?t|nyi|b[ao]l|b[eo]l|r[ae]|v[ae]l|mal|mel|enkent)\\b)";
+const HOW_MUCH = /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|each|per|use)\b/;
+const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b/;
+const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\b/;
+const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
+const DOSE_HEADING = /^[^,;+]*\u00a7[^,;+\d]*(?:adagolas\w*|adagja|:)[^,;+\d]*$/;
+const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function hitNamesOf(outcome: ProductSearchOutcome): string[] {
+  if (!outcome.ok) return [];
+  const hits = (outcome.result as { hits?: unknown })?.hits;
+  if (!Array.isArray(hits)) return [];
+  return hits
+    .map((hit) => (hit as { name?: unknown })?.name)
+    .filter((name): name is string => typeof name === "string" && name.trim() !== "")
+    .map((name) => fold(name).trim());
+}
+
+/** The sentence without the pack sizes that belong to a hit's name; the sentence as it was when it may be a dose. */
+function withoutPackSizes(sentence: string, names: readonly string[]): string {
+  let masked = sentence;
+  for (const name of names) {
+    const parts = name.split(/\s+/).map(escaped);
+    // only a name of two words or more: a one-word name ("Kalkwasser") is a word of a dose sentence too
+    if (parts.length > 1)
+      masked = masked.replace(new RegExp(`(?<![a-z0-9])${parts.join("\\s+")}${SIZE_END}`, "g"), "\u00a7");
+    const words = [...new Set(name.match(/[a-z]{3,}/g) ?? [])];
+    if (words.length === 0) continue;
+    for (const [, value, unit] of name.matchAll(new RegExp(SIZE, "g"))) {
+      const size = `${escaped(value!).replace(/\\[.]|,/, "[.,]")}\\s*${unit}`;
+      masked = masked.replace(
+        new RegExp(`(?:(?:(?<![a-z])(?:${words.join("|")})[\\s,/()\u2013-]*)+|(?:\u00a7[\\s,/()\u2013-]*(?:(?:es|vagy)\\s+)?))${size}${SIZE_END}`, "g"),
+        "\u00a7"
+      );
+    }
+  }
+  if (masked === sentence) return sentence;
+  const timedOrPerVolume = (text: string) =>
+    [...text.matchAll(VOLUME)].length > 0 || Object.values(PERIOD).some((period) => period.test(text));
+  const [amount] = masked.matchAll(AMOUNT);
+  if (amount) {
+    const before = masked.slice(0, amount.index);
+    const heading = DOSE_HEADING.test(before) && !/\b(?:es|plusz|illetve|meg)\b/.test(before) && !timedOrPerVolume(before);
+    return heading && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
+  }
+  if (DOSING_VERB.test(masked) || HOW_MUCH.test(masked)) return sentence;
+  const withoutTanks = masked.replace(TANK_OR_FLOW, " ");
+  const definition = DEFINITION.test(masked) && !(INTO.test(masked) && withoutTanks !== masked);
+  if (definition) return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;
+  return timedOrPerVolume(masked) || INTO.test(masked) ? sentence : masked;
+}
+
+const LIST_ITEM = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s/;
+const speaksOfDose = (heading: string) =>
+  DOSING_VERB.test(heading) ||
+  HOW_MUCH.test(heading) ||
+  PER_VOLUME.test(heading) ||
+  Object.values(PERIOD).some((period) => period.test(heading));
+
+/**
  * THE SIZE OF AN ANSWER, TWO NUMBERS AND NO TEXT (task t-20261117-csere-elotti-meret; acrobot 55186): how long it was and how many sentences it had,
  * counted the way the guard counts them. For the question-set report only, to measure how much a replacement throws away.
  */
@@ -376,9 +453,13 @@ export function guardAnswerDoses(
   outcome: ProductSearchOutcome
 ): DoseGuardResult {
   const facts = fixedDosesOf(outcome);
+  const names = hitNamesOf(outcome);
   let statements = 0;
+  let heading = "";
   for (const raw of sentences(answer)) {
-    const folded = fold(markSeriesNames(raw)).replace(EMPHASIS, "").replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ");
+    const plain = fold(markSeriesNames(raw)).replace(EMPHASIS, "");
+    if (!LIST_ITEM.test(raw)) heading = /:\s*$/.test(plain) ? plain : "";
+    const folded = withoutPackSizes(plain, speaksOfDose(heading) ? [] : names).replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ");
     const s = (LIME.test(folded) ? folded : folded.replace(WORD_MULTIPLY, " ")).replace(RANGE, "");
     const amounts = [...s.matchAll(AMOUNT)];
     const volumes = [...s.matchAll(VOLUME)];
