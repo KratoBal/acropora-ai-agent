@@ -262,6 +262,8 @@ export interface QuestionResult {
    * replacement is only measurable on the full text. Same server gate as the sentence; null otherwise.
    */
   replacedOriginal: string | null;
+  /** The products whose dose the answer tells and no colleague has reviewed (`doseUnreviewed`, the same runner-only gate). Only when there are any. */
+  doseUnreviewed?: string[];
   /**
    * The model call's own milliseconds and the provider's token counts (`modelTiming` on /v1/chat, the same runner-only gate as
    * `replacedOriginal`; ai-kerdeskeszlet-modellido-szetvalasztas-20261123). Absent in a report written before the server sent it.
@@ -384,6 +386,7 @@ export type SendQuestion = (input: {
       replacedSentence: string | null;
       replacedOriginalSize: { chars: number; sentences: number } | null;
       replacedOriginal: string | null;
+      doseUnreviewed?: string[];
       modelTiming?: ModelTiming | null;
       model?: string | null;
       instructionsVersion: string | null;
@@ -450,6 +453,7 @@ export async function runQuestionSet(
       replacedSentence: reply.ok ? reply.replacedSentence : null,
       replacedOriginalSize: reply.ok ? reply.replacedOriginalSize : null,
       replacedOriginal: reply.ok ? reply.replacedOriginal : null,
+      ...(reply.ok && reply.doseUnreviewed ? { doseUnreviewed: reply.doseUnreviewed } : {}),
       modelTiming: reply.ok ? (reply.modelTiming ?? null) : null,
       model: reply.ok ? (reply.model ?? null) : null,
       instructionsVersion: reply.ok ? reply.instructionsVersion : null,
@@ -863,6 +867,7 @@ export function httpSender(options: {
       replacedSentence: typeof body.doseGuardSentence === "string" ? body.doseGuardSentence : null,
       replacedOriginalSize: originalSizeOf(body.replacedOriginalSize),
       replacedOriginal: typeof body.replacedOriginal === "string" && body.replacedOriginal !== "" ? body.replacedOriginal : null,
+      ...(Array.isArray(body.doseUnreviewed) ? { doseUnreviewed: body.doseUnreviewed.map(String) } : {}),
       modelTiming: modelTimingOf(body.modelTiming),
       model,
       instructionsVersion: typeof body.instructionsVersion === "string" ? body.instructionsVersion : null,

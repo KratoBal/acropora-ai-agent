@@ -91,13 +91,22 @@ export function asksOnlyAbout(question: string, names: readonly string[]): boole
 }
 
 /**
- * "És SPS korallokhoz mennyi kell?" names whom it is for, not another product, WHEN IT ASKS HOW MUCH. "És SPS korallokhoz mit adjak?" asks for one, and so does "van SPS
- * korallokhoz?": there the corals stay in the question.
+ * "És SPS korallokhoz mennyi kell?" names whom it is for, not another product, WHEN IT ASKS HOW MUCH OF THE EARLIER ONE. So every other word of it is on this list: "mit adjak SPS
+ * korallokhoz?" asks for a product, and "az SPS koralloknak mennyi az ára?" is about the corals themselves (barracuda on #175: it got the AMIN's price).
  */
 const FOR_CORALS = /(?<![a-z])(?:(?:az?|sps|lps|lagy|kemeny|koves|puha)\s+(?:es\s+(?:sps|lps|lagy|kemeny|koves|puha)\s+)?)?korall(?:ok|jaim|jaink)?(?:hoz|nak|ra|ba)(?![a-z])/g;
-const HOW_MUCH_FOR = /(?<![a-z])(?:mennyit?|hany (?:ml|csepp[a-z]*)|milyen gyakran|hanyszor)(?![a-z])/;
-const ASKS_FOR_ONE = /(?<![a-z])(?:mit|mi|van|vannak|melyik[a-z]*|kaphat[a-z]*|ajanl[a-z]*)(?![a-z])/;
-const isForCorals = (plain: string): boolean => HOW_MUCH_FOR.test(plain) && !ASKS_FOR_ONE.test(plain) && plain.search(FOR_CORALS) >= 0;
+const HOW_MUCH = /(?<![a-z])(?:mennyit?|hany (?:ml|csepp[a-z]*)|milyen gyakran|hanyszor)(?![a-z])/;
+const OF_AN_AMOUNT = new Set(
+  `a az es is de akkor hat ebbol belole ennek
+  mennyi mennyit hany ml csepp cseppet milyen gyakran hanyszor naponta hetente napi heti
+  kell kellene adjak adjam adjunk adhatok tegyek tegyem tegyunk ontsek cseppentsek adagoljak adagoljam adagoljunk hasznaljak hasznaljam adag adagja adagot bele hozza`
+    .split(/\s+/)
+    .filter(Boolean)
+);
+const isForCorals = (plain: string): boolean => {
+  const rest = plain.replace(FOR_CORALS, " ");
+  return rest !== plain && HOW_MUCH.test(rest) && (rest.match(/[a-z0-9]+/g) ?? []).every((word) => OF_AN_AMOUNT.has(word));
+};
 /** The question without its counts, its money and its tank: "200 literes akváriumhoz" is no pack. */
 const plainOf = (question: string): string => {
   const plain = fold(question);
@@ -153,6 +162,10 @@ const ASKS_A_DOSE = /(?<![a-z])(?:adag[a-z]*|mennyi[a-z]* (?:adj|tegy|onts|csepp
 const asksADose = (question: string): boolean =>
   ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
 
+const isWholeList = (result: unknown): boolean => {
+  const { hits, totalMatched } = (result ?? {}) as { hits?: unknown; totalMatched?: unknown };
+  return Array.isArray(hits) && typeof totalMatched === "number" && totalMatched <= hits.length;
+};
 /**
  * THE EARLIER PRODUCT'S DOSE, FOR A FOLLOW-UP THAT ASKS IT (acrobot 80353): "És hogyan adagoljam?" after the AMIN got the refusal, though its maker's dose is known.
  * Only when all three hold, else undefined and every dose is refused as before: the earlier question fits ONE product (its packs count as one), and so does
@@ -164,7 +177,8 @@ const asksADose = (question: string): boolean =>
  * brand, takes the dose away; and the asked pack has to say this dose itself.
  *
  * THE OTHER PACKS ARE SEARCHED FOR, by the name without its size: "AMIN 1000ml" finds the 1000 ml one alone, so the first version, tested with all three in one list, released
- * nothing in nine of nine answers (2026-12-24, 57bbc0cc). When that search does not run, a pack with another dose could not be seen, so there is no dose either.
+ * nothing in nine of nine answers (2026-12-24, 57bbc0cc). A pack with another dose has to be seen, so there is no dose when that search does not run, when its list is cut (the OS
+ * gives ten, and says in `totalMatched` how many there are), and when the asked pack itself is not on it (barracuda on #175).
  */
 async function doseOfOneProduct(
   found: ProductSearchOutcome,
@@ -177,7 +191,7 @@ async function doseOfOneProduct(
   const names = productMeant(question, hitNames(found));
   if (names === null || ![...since, message].every((asked) => names.every((name) => asksOnlyAbout(asked, [name])))) return undefined;
   const packs = await search({ query: lineName(names[0]!) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
-  if (!packs.ok) return undefined;
+  if (!packs.ok || !isWholeList(packs.result) || !names.every((name) => hitNames(packs).includes(name))) return undefined;
   const hits = [found, packs].flatMap(({ result }) => (result as { hits?: { name?: unknown; brand?: unknown; knowledge?: unknown }[] }).hits ?? []);
   const isMeant = (hit: { name?: unknown }) => names.includes(String(hit?.name ?? ""));
   const brands = new Set(hits.filter(isMeant).map((hit) => hit.brand));

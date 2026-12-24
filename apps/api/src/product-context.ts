@@ -145,7 +145,7 @@ export const KNOWLEDGE_ANSWER_RULES = [
   "     nem tudjuk megadni, és a termék címkéjét vagy a kollégát ajánld. Adagot SOHA ne találj ki.",
   "   - Az adag mellett mondd meg, honnan van, a `dosing` tény `source` mezője szerint:",
   '     MANUFACTURER_PAGE "a gyártó oldala szerint", MANUFACTURER_DOCUMENT "a gyártó dokumentuma',
-  '     szerint", más: "a termékoldalunk szerint". Utána külön mondatban: "A termék címkéje az',
+  '     szerint", más: "a forgalmazó adatai szerint". Utána külön mondatban: "A termék címkéje az',
   '     irányadó." Linket ne adj és ne találj ki.',
   "   - Arról, hogy egy adat hogyan került hozzánk, NE beszélj: a `source`, a `confirmed` és a",
   "     `dosingMode` belső jelölés. Ne írd le, hogy gépi kiolvasás, hogy kolléga ellenőrizte vagy",
@@ -236,16 +236,6 @@ export const EARLIER_QUESTION_RULES = [
 ].join("\n");
 
 /**
- * The block itself: the projection, verbatim, between two markers.
- *
- * The projection travels as JSON and is NOT rewritten here. The OS versions
- * its own shape and sends a `projectionVersion` with every answer; restating
- * those fields in prose over here would be a second copy that drifts, and the
- * price and the stock would be exactly the values that drift first. The rule
- * the OS holds - price and stock are structured, never folded into text -
- * only survives if this side passes them through untouched.
- */
-/**
  * The products in front of the model whose dose no colleague has looked at yet (`confirmed: false`). The customer is not told (acrobot, 2026-12-24: the source and the label are
  * said instead), so it is written in the log and in the question-set runner's answer, for us.
  */
@@ -256,6 +246,17 @@ export function unreviewedDoses(outcome: ProductSearchOutcome): string[] {
     .filter((hit) => Array.isArray(hit?.knowledge) && (hit.knowledge as { field?: unknown; confirmed?: unknown }[]).some((fact) => fact?.field === "dosing" && fact.confirmed === false))
     .map((hit) => String(hit.name ?? ""));
 }
+
+/**
+ * The block itself: the projection, verbatim, between two markers.
+ *
+ * The projection travels as JSON and is NOT rewritten here. The OS versions
+ * its own shape and sends a `projectionVersion` with every answer; restating
+ * those fields in prose over here would be a second copy that drifts, and the
+ * price and the stock would be exactly the values that drift first. The rule
+ * the OS holds - price and stock are structured, never folded into text -
+ * only survives if this side passes them through untouched.
+ */
 export function productContextInstructions(
   outcome: ProductSearchOutcome,
   fromEarlierQuestion = false,

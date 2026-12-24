@@ -284,7 +284,10 @@ const FEEDING =
   /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|felnott(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre)$/;
 /** "megesznek", "elfogyasztanak" (stopped on 2026-12-24 with gpt-6.2-sol), "felfalnak". */
 const EATS_UP = /^(?:(?:meg|fel)esz(?:ik|nek|i)|(?:el)?fogyaszt(?:anak|jak|ja)|felfal(?:nak|jak|ja)?)$/;
-function isFeeding(s: string): boolean {
+const FISH = /\bhal(?:ak|aknak|nak|at|akat)?\b/;
+/** `answer`: corals eat too, so a portion that does not say it is the fish's is one only where no coral and no found product is spoken of (barracuda on #175). */
+function isFeeding(s: string, answer: string, names: readonly string[]): boolean {
+  if (!FISH.test(s) && (/korall|polip|\b[sl]ps\b/.test(fold(answer)) || saysAnyOf(answer, names))) return false;
   const words = s.match(/[a-z]+/g) ?? [];
   return words.some((word) => EATS_UP.test(word)) && words.every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(s);
 }
@@ -650,7 +653,7 @@ export function guardAnswerDoses(
     // leaves. Any amount, and any unit word next to a volume or a period, is a
     // dose statement (a pack's reach without a period aside), and it passes
     // only as a FULL, digit match below.
-    if (isFeeding(s)) continue;
+    if (isFeeding(s, answer, writtenNames)) continue;
     if (OTHER_UNIT.test(s) && (volumes.length > 0 || periods.length > 0))
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     const rest = s.replace(VOLUME, " ");
@@ -716,7 +719,7 @@ export function guardAnswerDoses(
  * condition or an amount in words is not, and then the whole answer goes as before.
  */
 const SAYS_WHERE_FROM =
-  /^(?:ezt|ez|az?|adag(?:ot|olast)?|dozis(?:t|kent)?|erteket|gyarto(?:i)?|gyartoja|forgalmazo(?:i)?|termek|adatai|adatlapja|ajanlasa|oldala|termekoldalunk|cimkeje|alapjan|szerint|mondom|mondtam|irom|irtam|adom|adtam|adjuk|meg|fix|napi|heti|es)$/;
+  /^(?:ezt|ez|az?|adag(?:ot|olast)?|dozis(?:t|kent)?|erteket|gyarto(?:i)?|gyartoja|forgalmazo(?:i)?|termek|adatai|adatlapja|ajanlasa|oldala|cimkeje|alapjan|szerint|mondom|mondtam|irom|irtam|adom|adtam|adjuk|meg|fix|napi|heti|es)$/;
 const OFFERS_TO_COUNT =
   /^(?:ha|szeretned|szeretnel|megirod|megirhatod|megadod|megmondod|leirod|ird|irj|meg|mekkora|hany|literes|az?|akvariumod|rendszered|medenced|netto|viz|terfogata(?:t)?|vizterfogata(?:t)?|merete(?:t)?|es|akkor|szivesen|segitek|kiszamolom|kiszamolni|kiszamoljuk|hogy|ez|mennyi|ml|napi|heti|adagot|adag|jelent)$/;
 function isDoseTalk(sentence: string): boolean {
