@@ -1035,9 +1035,24 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     for (const text of [
       "2. Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml).",
       "Vegyél annyi akváriumvizet, amennyit a használati utasítás előír (5 ml).",
-      "Mérj ki 5 ml vízmintát.", "Mérj ki 5 ml akváriumvíz mintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül.", "Add 5 drops to the sample."
+      "Mérj ki 5 ml vízmintát.", "Mérj ki 5 ml akváriumvíz mintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül.", "Add 5 drops to the sample.",
+      "Adj 5 cseppet a mintához.", "A vízmintához óvatosan adj 5 cseppet.", "A mintához (5 ml) cseppentesz.", "Adj a mintához 3 csepp reagenst, majd rázd össze."
     ])
       passes(text, none);
+    // the sample compared with, and a second amount beside it (barracuda on #168, second round)
+    for (const text of [
+      ...["képest", "igazodva", "mérten", "viszonyítva", "hasonlóan", "illő mennyiségben"].flatMap((word) => [`A vízmintához ${word} adj 5 ml-t.`, `A mintához ${word} adagolj 5 cseppet.`]),
+      "Adj 5 ml-t a mintához képest.", "Compared to the sample add 5 ml.",
+      "A vízmintához cseppents 5 cseppet, majd adj 10 ml AMIN-t.", "A mintához cseppents 5 cseppet, majd adj tíz cseppet.", "Végy 5 ml vízmintát, majd adj tíz csepp AMIN-t.", "Végy 5 ml mintát, majd jöhet két kupak."
+    ])
+      stops(text, none);
+    // a product we found is what the sentence gives; a test kit's steps are about itself
+    const found = (name: string): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name }] } });
+    for (const text of ["A vízmintához cseppents 5 csepp AMIN-t.", "A küvettába tölts 5 ml AMIN-t.", "Vegyél annyi vizet, amennyit a teszt előír (5 ml), és jöhet az AMIN."])
+      stops(text, found("Fauna Marin AMIN 1000ml - aminosav, koralltáp"));
+    passes("A Salifert nitrát tesztnél a mintához adj 5 cseppet.", found("Salifert Nitrate Profi Test"));
+    passes("A vízmintához cseppents 5 cseppet.", found("Fauna Marin AMIN 1000ml - aminosav, koralltáp"));
+    for (const text of ["Az akváriumvíz mintához cseppents 5 cseppet.", "A vízmintához cseppents 5 cseppet."]) passes(text, found("Akváriumvíz kezelő, vízminta tároló"));
     for (const text of [
       "Vegyél 5 ml-t, és öntsd az akváriumba.", "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), és öntsd az akváriumba.",
       "Adj annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi mészvizet, amennyit az útmutató ír (pl. 200 ml).",

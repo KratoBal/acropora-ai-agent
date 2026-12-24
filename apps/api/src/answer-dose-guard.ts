@@ -330,11 +330,32 @@ const TEST_VESSEL =
  * THE SAMPLE EXCUSES ITS OWN AMOUNT ONLY (barracuda on #168): "A minta alapján adj 5 ml-t", "Vízmintavétel után adj 10 csepp Energyt" named it as the reason or the time,
  * and an invented dose left. So the amount is the sample's ("5 ml vízmintát"), alone in its sentence, or it goes INTO it ("a mintához cseppents 5 cseppet"). A vessel
  * is not a reason: it stays as it was.
+ * "INTO THE SAMPLE" HAS TO BE FOLLOWED BY THE GIVING OR BY A STOP (barracuda on #168, second round): "a vízmintához képest adj 5 ml-t", "a mintához igazodva" compare. And no
+ * second amount beside it, written out or not: "a mintához cseppents 5 cseppet, majd adj 10 ml AMIN-t", "végy 5 ml vízmintát, majd adj tíz csepp AMIN-t".
  */
 const VESSEL = /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|vial\w*|cuvette\w*|test tube\w*)\b/;
-const INTO_SAMPLE = /\b(?:[a-z]*viz)?minta(?:viz)?(?:ba|hoz|be|hez)\b|\b(?:into|to) (?:the |your |a )?(?:water )?(?:sample|probe)\b/;
+const INTO_SAMPLE =
+  /\b(?:[a-z]*viz)?minta(?:viz)?(?:ba|hoz|be|hez)\b(?=\s*(?:$|[,:()\d\u2013-]|(?:es|vagy|majd|pontosan|ovatosan|lassan|meg|most|kell|kerul|megy|cseppents|cseppentesz|csepegtess|csepegtetsz|csepegtesd|adj|adsz|adunk|tegyel|teszel|tolts|toltesz|onts|ontesz|keverj|keversz)\b))|\b(?:add|put|drip|pour|give|mix)\b[^,;]*\b(?:into|to) (?:the |your |a )?(?:water )?(?:sample|probe)\b/;
 const SAMPLE_AMOUNT = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)\\s+(?:of (?:the |your )?)?(?:[a-z]*viz ?|water |akvariumi |tiszta )?(?:minta(?:t|viz(?:et)?)?|samples?|probe)\\b`);
-const measuresTheSample = (s: string) => VESSEL.test(s) || INTO_SAMPLE.test(s) || (SAMPLE_AMOUNT.test(s) && [...s.matchAll(AMOUNT)].length === 1);
+const SAMPLE_OWN = new RegExp(SAMPLE_AMOUNT.source, "g");
+/** "cseppents" is the verb, not the unit. */
+const ONE_AMOUNT = (s: string) => {
+  const amounts = [...s.matchAll(AMOUNT)].length;
+  const unitLeft = UNIT_WORD.test(s.replace(SAMPLE_OWN, " ").replace(AMOUNT, " ").replace(/\bcsepp(?:ents|entesz)\b/g, " "));
+  return amounts === 1 && !unitLeft;
+};
+const measuresTheSample = (s: string) => VESSEL.test(s) || ((INTO_SAMPLE.test(s) || SAMPLE_AMOUNT.test(s)) && ONE_AMOUNT(s));
+/**
+ * A TEST STEP THAT NAMES A PRODUCT WE FOUND GIVES THAT PRODUCT (barracuda on #168): "a vízmintához cseppents 5 csepp AMIN-t". A test kit is the exception, its steps are about
+ * itself; so are the words a name shares with the test itself (minta, fiola) or with the water.
+ */
+const TEST_KIT = /\b(?:teszt\w*|test\w*|reagens\w*|reagent\w*|kemcso\w*|kuvett\w*|fiola\w*|refrakto\w*|foto\w*|checker|profi)\b/;
+function namesAHit(s: string, names: readonly string[]): boolean {
+  return names
+    .filter((name) => !TEST_KIT.test(name))
+    .flatMap((name) => name.match(/[a-z]{4,}/g) ?? [])
+    .some((word) => !TEST_VESSEL.test(word) && !/^(?:akvarium\w*|tenger\w*|water|csepp\w*)$/.test(word) && new RegExp(`\\b${word}`).test(s));
+}
 const AQUARIUM_TARGET =
   /\b(?:akvarium(?:ba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
 /**
@@ -376,7 +397,8 @@ const waterTheLeafletSays = (s: string): boolean => {
  */
 const TARGET_WORD = /\b(?:[a-z]{3,}|[a-z0-9]+-)(?:ba|be|ra|re|hoz|hez)\b|\b(?:into|to)\s+(?:(?:the|your|a)\s+)?[a-z]+/g;
 const namesOtherTarget = (s: string) => [...s.matchAll(TARGET_WORD)].some((m) => !TEST_VESSEL.test(m[0]));
-const isTestStep = (s: string, volumes: number, periods: number) =>
+const isTestStep = (s: string, volumes: number, periods: number, names: readonly string[]) =>
+  !namesAHit(s, names) &&
   (measuresTheSample(s) ||
     (((TEST_SAYS.test(s) && WATER_TAKEN.test(s)) || waterTheLeafletSays(s)) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
   volumes === 0 &&
@@ -603,7 +625,7 @@ export function guardAnswerDoses(
     if (
       !dose ||
       (REACH.test(s) && periods.length === 0 && !givesAnAmount(s, amounts.length)) ||
-      isTestStep(s, volumes.length, periods.length)
+      isTestStep(s, volumes.length, periods.length, names)
     )
       continue;
     statements++;
