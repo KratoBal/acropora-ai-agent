@@ -129,6 +129,7 @@ import {
   withColleagueOffer
 } from "./request-prefilter-turns.js";
 import { safeErrorSummary } from "./redact.js";
+import { MAX_ANSWER_TOKENS, wholeAnswer } from "./answer-length.js";
 import { DOSE_GUARD_FALLBACK, guardAnswerDoses, answerSize } from "./answer-dose-guard.js";
 import {
   LINK_GUARD_FALLBACK,
@@ -1233,16 +1234,28 @@ export function buildApp(dependencies: AppDependencies = {}) {
           glossary: glossaryNow.text
         }),
         input: modelInput,
+        max_output_tokens: MAX_ANSWER_TOKENS,
         store: false
       }, { signal: deadline.signal });
       const modelMs = Date.now() - modelStartedAt;
+
+      // The end of an answer that was stopped is not a sentence (`answer-length.ts`): what is judged and sent is what was said whole.
+      const { text: modelText, cut: answerCut } = wholeAnswer(
+        response.output_text ?? "",
+        response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null
+      );
+      if (answerCut !== null)
+        request.log.warn(
+          { answerCut, characters: (response.output_text ?? "").length },
+          "the answer was stopped or too long; its unfinished end was left out"
+        );
 
       // NO DOSE LEAVES THAT THE MANUFACTURER DID NOT GIVE (Acropora OS card
       // 85c38ab1): every dose statement must be a FIXED dose of a hit; else the
       // customer gets the label-or-colleague sentence. The reason is logged,
       // the model's sentence is not (it may quote the customer).
       const doseGuard = guardAnswerDoses(
-        response.output_text ?? "",
+        modelText,
         outcomeForDoseGuard({ outcome: productSearch, fromEarlierQuestion })
       );
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
@@ -1263,7 +1276,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         linkSources === null
           ? null
           : guardAnswerLinks({
-              answer: response.output_text ?? "",
+              answer: modelText,
               userMessage: message,
               outcome: productSearch,
               sources: linkSources.sources
@@ -1272,7 +1285,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         ? DOSE_GUARD_FALLBACK
         : linkRule === "enforce" && linkGuard && !linkGuard.ok
           ? LINK_GUARD_FALLBACK
-          : response.output_text;
+          : modelText;
       // SLICE 3: after the fourth customer turn, ONE sentence is appended by local logic (no model call of its own). Behind its OWN
       // switch (AI_CHAT_COLLEAGUE_OFFER, off by default) and the gate's. The count is of the history the route loaded, with the message being answered in it.
       const offerColleague =

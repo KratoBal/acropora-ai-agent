@@ -119,6 +119,8 @@ describe("can the question only be about the found product", () => {
     ["A 22 kg-os mennyi?", salt],
     ["Jó egy 200 literes akváriumhoz?", salt],
     ["És hogyan adagoljam 300 l vízhez?", amin],
+    ["Mennyit adagoljak 300 literes akváriumba?", amin],
+    ["És mennyit használjak?", amin],
     ["Jó az 500 literes tengeri medencénkhez?", salt],
     ["Jó az akváriumomba?", salt],
     ["5 000 Ft alatt van? És 5.000 Ft alatt?", tunze],
