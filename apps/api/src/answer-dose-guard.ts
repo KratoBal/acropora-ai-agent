@@ -561,26 +561,53 @@ const HOW_MUCH =
 const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b|\b(?:korall|polip|allat|hal|akvarium|medence|viz)[a-z]* (?:fole|koze|moge|ala|ele)\b/;
 /** How else something is given: told to do, or the bare "szórni" ("Locsolj ... a korallok fölé, ára 8 700 Ft" went out: barracuda on #188). `DOSING_VERB` keeps out what the water change says too. */
 const OTHER_GIVING =
-  /\b(?:locsol(?:j|d|ni)|permetez(?:z|d|ni)|spriccel(?:j|d|ni)|fecskendez(?:z|d|ni)|pipettaz(?:z|d|ni)|fuj(?:j|d|ni)|fuv(?:ass|asd)|szor(?:j|d|ni)|hint(?:s|sd|eni)|csorgas(?:s|d)|csorgatni|csurgas(?:s|d)|locsints|locsins|ontoz(?:z|d|ni)|nyom(?:j|d|ni)|juttas(?:s|d)|juttatni|rak(?:j|d|ni)|tenn[ie]|kever(?:j|d|ni)|old(?:j|d|ani)|oszlas(?:s|d)|oszlatni|etes(?:s|d)|etetni|vigyel|vidd|kapjanak|spray|squirt|sprinkle|target feed)(?:on|en|al|el|uk|anak|enek)?\b/;
+  /\b(?:locsol(?:j|d|ni)|permetez(?:z|d|ni)|spriccel(?:j|d|ni)|fecskendez(?:z|d|ni)|pipettaz(?:z|d|ni)|fuj(?:j|d|ni)|fuv(?:ass|asd)|szor(?:j|d|ni)|hint(?:s|sd|eni)|csorgas(?:s|d)|csorgatni|csurgas(?:s|d)|locsints|locsins|ontoz(?:z|d|ni)|nyom(?:j|d|ni)|juttas(?:s|d)|juttatni|rak(?:j|d|ni)|tenn[ie]|kever(?:j|d|ni)|old(?:j|d|ani)|oszlas(?:s|d)|oszlatni|etes(?:s|d)|etetni|vigyel|vidd|kapjanak|spray|squirt|sprinkle|target feed)(?:on|en|al|el|uk|anak|enek|atok|etek)?\b/;
 /**
  * GRAMS AND KILOS ARE A DOSE BY MORE THAN A KNOWN PERIOD OR A WATER VOLUME (acrobot 81097): "Aquaforest LPS Food 30g minden hajnalban, ára 4 700 Ft" and "Adj 30 g-ot a vízbe" went out, for
  * `OTHER_UNIT` asks for "naponta" or litres and `AMOUNT` reads ml and drops only. The size of a sale is gone by now (`withoutPackSizes`). Not the whole of `HOW_MUCH`: "ajánlott" and
  * "elég" stand beside a sack of salt in a good answer.
  */
-const WEIGHT_UNIT = "(?:g|gr|gramm?[a-z]*|mg|milligramm[a-z]*|dkg|deka[a-z]*|kg|kilo[a-z]*)";
+const WEIGHT_UNIT = "(?:g|gr|gramm?[a-z]*|mg|milligramm[a-z]*|dkg|deka(?:t|s|nyi|gramm[a-z]*)?|kg|kilo(?:t|s|nyi|gramm[a-z]*)?)";
 const WEIGHT_NUMBER = "(?:\\d+(?:[.,]\\d+)?\\s*|\\b(?:fel|egy|masfel|ket|ketto|harom|negy|ot|hat|het|nyolc|kilenc|tiz|husz)\\s+)";
-const WEIGHT = new RegExp(`${WEIGHT_NUMBER}${WEIGHT_UNIT}(?![a-z0-9/])`);
+const WEIGHT = new RegExp(`${WEIGHT_NUMBER}${WEIGHT_UNIT}(?![a-z0-9])(?!\\s*/)`);
 /** "A 22 kg-os vödör szombaton is átvehető": the weight of a pack is no dose for the time beside it. For the verb and the water it is ("Szórj be egy 5 g-os tasakot": barracuda on #192). */
 const PACK_WEIGHT = new RegExp(`${WEIGHT_NUMBER}${WEIGHT_UNIT}-[aeo]s,?\\s+(?:[a-z]+\\s+)?(?:kiszereles|vodor|vodr|doboz|tasak|csomag|zsak|flakon|uveg|tubus|valtozat|tegely)`, "g");
 /**
  * WHAT A TANK IS FILLED WITH, AND ITS WATER MIXED FROM, IS NO DOSE: "Vízcserénél 20 literhez kb. 0,7 kg só kell", "20 kg homokot önts az akvárium aljára" (barracuda on #192; a beginner asks
  * for these). Only that weight is taken out, so "oldj fel 3 kg sót és 5 g jódport" still has its 5 g. Salt by the gram only where litres are told: "keverj 5 g sót az eleséghez" is given.
  */
-const FILLS_THE_TANK = (unit: string) => `${WEIGHT_NUMBER}${unit}(?:-?[aeo]?t)?\\s+(?:(?:tengeri|szaraz|elo)\\s+)*`;
-const SALT = "so(?:t|val|bol|ra)?\\b(?!\\s+(?:alaku|helyett))";
-const TANK_FILL = new RegExp(`${FILLS_THE_TANK("(?:kg|kilo[a-z]*)")}(?:${SALT}|(?:aragonit[- ]?)?homok(?:ot|kal|bol)?\\b|aljzat(?:ot|tal|bol)?\\b|(?:elo)?ko(?:vet|vel|bol)?\\b)`, "g");
+const FILLS_THE_TANK = (unit: string) => {
+  const weight = `${WEIGHT_NUMBER}${unit}(?:-?[aeo]?t)?`;
+  // "10 kg vagy 22 kg sót": both are the salt's
+  return `${weight}\\s+(?:(?:vagy|illetve)\\s+${weight}\\s+)?(?:(?:tengeri|szaraz|elo)\\s+)*`;
+};
+/** "Reef Salt" and "sókeverék" are the salt too; "epsom salt" is a magnesium dose, so only the names a sea salt has. */
+const SALT =
+  "(?:so(?:t|val|bol|ra)?|sokeverek(?:et|kel|bol)?|(?:(?:aquaforest|af|red|reef|sea|coral|pro|tropic|marin|marine|syn-biotic|pro-reef|probiotic|hybrid)\\s+){1,5}salt(?:ot|tal|bol)?)\\b(?!\\s+(?:alaku|helyett))";
+const TANK_FILL = new RegExp(`${FILLS_THE_TANK("(?:kg|kilo)")}(?:${SALT}|(?:aragonit[- ]?)?homok(?:ot|kal|bol)?\\b|aljzat(?:ot|tal|bol)?\\b|(?:elo)?ko(?:vet|vel|bol)?\\b|(?:elo)?kozet(?:et|tel|bol)?\\b)`, "g");
 const SALT_PER_LITRE = new RegExp(`${FILLS_THE_TANK("(?:g|gramm)")}${SALT}`, "g");
-const GIVEN_BY_WEIGHT = /\b(?:hasznalj(?:on|atok)?|adag(?:ja|od)?)\b/;
+/**
+ * "EGY 20 LITERES VÍZCSERÉHEZ KB. 700 G SÓT OLDJ FEL" mixes water, and `OTHER_UNIT` read its gram beside the litres as a dose (acrobot 81118). THE ARITHMETIC TELLS IT: sea water has 20 to
+ * 50 grams of salt in a litre, and "reggel 5 g sót 100 literre" has not. AND EVERY WORD LEFT IS ONE OF MIXING WATER, with no number among them: a list of what may not stand there let out
+ * "napi 700 g sót 20 literhez", "1 liter AMIN-hoz" and "... és locsold a korallra" (17 of barracuda's 30 on #193). An unknown word is a refusal too many.
+ */
+const MIXES_WATER =
+  /^(?:az?|es|egy|kb|korulbelul|nagyjabol|mintegy|vizcsere[a-z]*|ro|rodi|ozmo|ozmozis|desztillalt|tiszta|langyos|(?:ozmo|ozmozis)?viz(?:hez|ben|et|be)?|tengerviz(?:hez|et)?|sotartal[a-z]*|elerese[a-z]*|kell|szukseges|oldj|oldjon|old|oldd|fel|keverj|keverjen|el|ki|ossze|majd|utana|vegul|merd|merj|ellenorizd|meg|refraktometerrel|kikeveres[a-z]*|bekeveres[a-z]*|lassan|teljesen|van|legyen|lesz|benne)$/;
+function withoutMixedSalt(s: string): string {
+  const [salt, ...others] = s.match(SALT_PER_LITRE) ?? [];
+  const [water, ...more] = [...s.matchAll(VOLUME)].filter(([, , unit]) => !unit!.startsWith("gal"));
+  if (!salt || others.length > 0 || !water || more.length > 0) return s;
+  const read = (digits: string) => Number.parseFloat(digits.replace(",", "."));
+  const grams = (salt.match(/\d+(?:[.,]\d+)?/g) ?? []).map(read);
+  const litres = read(water[1]!);
+  if (grams.length === 0 || !grams.every((gram) => gram / litres >= 20 && gram / litres <= 50)) return s;
+  const without = s.replace(SALT_PER_LITRE, " ");
+  const words = without.replace(VOLUME, " ").replace(/\(\s*\d+(?:[.,]\d+)?\s*(?:us\s+)?gal[a-z]*\s*\)/g, " ").replace(/\b\d+(?:[.,]\d+)?\s*(?:ppt|ezrelek[a-z]*)(?![a-z])/g, " ");
+  return !/\d/.test(words) && (words.match(/[a-z]+/g) ?? []).every((word) => MIXES_WATER.test(word)) ? without : s;
+}
+const GIVEN_BY_WEIGHT = /\b(?:hasznalj(?:on|atok)?|adag(?:ja|od)?|merj(?:en|etek|unk)?|merd|tolts(?:on|etek|unk|d)?)\b/;
+const OF_IT = /\b(?:belole|ebbol|abbol)\b/;
+const IS_ENOUGH = /\b(?:kell|eleg|jut|megy|szukseges)\b/;
 const PER_OCCASION = /\d\s*(?:g|gramm|kg)\s*\/\s*(?:etetes|alkalom|adag|nap|het|vizcsere|korall|hal)/;
 const HOW_OFTEN =
   /\b(?:alkalmankent|alkalommal|egyszer(?!u)\w*|esetenkent|vizcsere\w*|reggel\w*|este\w*|ejjel\w*|ejszaka\w*|ejfel\w*|hajnal\w*|virrad\w*|alkony\w*|naplement\w*|napkelt\w*|hetveg\w*|lampa(?:olt|gyujt|kapcsol)\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|(?!vasarlas|rendeles|szallitas|fizetes|atvetel)[a-z]+[aeo][ls]kor|minden (?:[a-z]+ )?(?:nap|het|honap|etetes|alkalom)\w*|[a-z]+(?:onta|ente|[aeo]nkent)|every|each|evening\w*|morning\w*)\b/;
@@ -591,7 +618,7 @@ function givesAWeight(sentence: string): boolean {
   if (WEIGHT.test(s) && (DOSING_VERB.test(s) || OTHER_GIVING.test(s) || GIVEN_BY_WEIGHT.test(s) || INTO_THE_WATER.test(s))) return true;
   // "literenként 1350 mg magnézium" is what the water holds; "literenként 5 g" is given
   const beside = s.replace(PACK_WEIGHT, " ").replace(/\d+(?:[.,]\d+)?\s*mg\b/g, (value) => (/literenkent/.test(s) ? " " : value));
-  return HOW_OFTEN.test(s) && WEIGHT.test(beside);
+  return (HOW_OFTEN.test(s) || (OF_IT.test(s) && IS_ENOUGH.test(s))) && WEIGHT.test(beside);
 }
 const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\s+(?:\d+(?:[.,]\d+)?\s*(?:ml|k?g)-[aeo]s\s+)?((?:(?!\b(?:ami(?:t|vel|nek|re)?|amely\w*|ez)\b)[^\d;:.])*)/;
 const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
@@ -809,7 +836,7 @@ export function guardAnswerDoses(
     if (!listItem && !isBareName(plain, names)) before = plain;
     // a heading inside the list ("- Reggel:", "- Adagolás") is read together with the one over the list
     else if (listItem && (/:\s*$/.test(plain) || (SHORT_ITEM.test(plain) && speaksOfDose(plain)))) before = `${plain} ${before}`;
-    const s = (LIME.test(folded) ? folded : folded.replace(WORD_MULTIPLY, " ")).replace(RANGE, "");
+    const s = withoutMixedSalt((LIME.test(folded) ? folded : folded.replace(WORD_MULTIPLY, " ")).replace(RANGE, ""));
     const amounts = [...s.matchAll(AMOUNT)];
     const volumes = [...s.matchAll(VOLUME)];
     const periods = (Object.keys(PERIOD) as Dose["period"][]).filter((p) => PERIOD[p].test(s));
