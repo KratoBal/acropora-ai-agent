@@ -130,7 +130,7 @@ import {
 } from "./request-prefilter-turns.js";
 import { safeErrorSummary } from "./redact.js";
 import { MAX_ANSWER_TOKENS, wholeAnswer } from "./answer-length.js";
-import { DOSE_GUARD_FALLBACK, guardAnswerDoses, answerSize } from "./answer-dose-guard.js";
+import { DOSE_GUARD_FALLBACK, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
 import {
   LINK_GUARD_FALLBACK,
   LINK_RULE_INSTRUCTIONS,
@@ -1240,7 +1240,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       const modelMs = Date.now() - modelStartedAt;
 
       // The end of an answer that was stopped is not a sentence (`answer-length.ts`): what is judged and sent is what was said whole.
-      const { text: modelText, cut: answerCut } = wholeAnswer(
+      const { text: wholeText, cut: answerCut } = wholeAnswer(
         response.output_text ?? "",
         response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null
       );
@@ -1254,10 +1254,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // 85c38ab1): every dose statement must be a FIXED dose of a hit; else the
       // customer gets the label-or-colleague sentence. The reason is logged,
       // the model's sentence is not (it may quote the customer).
-      const doseGuard = guardAnswerDoses(
-        modelText,
-        outcomeForDoseGuard({ outcome: productSearch, fromEarlierQuestion })
-      );
+      // A sentence ABOUT a confirmed dose, with no amount in it, is left out of
+      // the answer instead of costing it.
+      const {
+        answer: modelText,
+        leftOut: doseTalkLeftOut,
+        result: doseGuard
+      } = withoutDoseTalk(wholeText, outcomeForDoseGuard({ outcome: productSearch, fromEarlierQuestion }));
+      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
       // runs nothing; `log` reports and leaves the answer; `enforce` replaces it.
       // Read on the model's own text, so a dose fallback does not hide a link.
@@ -1377,6 +1381,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * guard blind: the swapped text is not stored. The test AI also answers the live OS, and an OS key
          * (`os-user:<id>`) never gets the field, switch or no switch.
          */
+        ...(namesDoseSentenceTo(debugKey) && doseTalkLeftOut > 0 ? { doseTalkLeftOut } : {}),
         ...(namesDoseSentenceTo(debugKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
         /**
          * THE ANSWER BEFORE A GUARD REPLACED IT: its size (two numbers, task t-20261117-csere-elotti-meret; acrobot 55186) and, since acrobot 58812,

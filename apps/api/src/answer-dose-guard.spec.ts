@@ -4,7 +4,8 @@ import { before, describe, it } from "node:test";
 import {
   DOSE_GUARD_FALLBACK,
   fixedDosesOf,
-  guardAnswerDoses
+  guardAnswerDoses,
+  withoutDoseTalk
 } from "./answer-dose-guard.js";
 import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
 import type { ProductSearchOutcome } from "./product-search.js";
@@ -284,7 +285,7 @@ describe("a chat útja: a válasz-őr be van kötve", () => {
     delete process.env.ACROPORA_OS_AI_SERVICE_TOKEN;
   });
 
-  const run = async (modelText: string) => {
+  const run = async (modelText: string, clientKey = "stage-test-client") => {
     const saved: string[] = [];
     const store = {
       createConversation: async () => "6f1d0a2c-1b7e-4a3f-9c2d-8b5e4f7a1c30",
@@ -304,8 +305,8 @@ describe("a chat útja: a válasz-őr be van kötve", () => {
     const response = await app.inject({
       method: "POST",
       url: "/v1/chat",
-      headers: { authorization: `Bearer ${API_TOKEN}`, "x-client-key": "stage-test-client" },
-      payload: { message: "Mennyit adagoljak?" }
+      headers: { authorization: `Bearer ${API_TOKEN}`, "x-client-key": clientKey },
+      payload: { message: "Mennyit adagoljak az AMIN-ból?" }
     });
     await app.close();
     return { body: response.json() as { answer: string; doseGuard: string | null; doseGuardRule: string | null }, saved };
@@ -317,6 +318,24 @@ describe("a chat útja: a válasz-őr be van kötve", () => {
       [body.answer, body.doseGuard, body.doseGuardRule, saved],
       [DOSE_GUARD_FALLBACK, "NO_FIXED_DOSE", "no-fixed-dose", [DOSE_GUARD_FALLBACK]]
     );
+  });
+
+  it("a sentence about the confirmed dose is left out of what is sent and stored", async () => {
+    const [realFetch, saved] = [globalThis.fetch, { ...process.env }];
+    Object.assign(process.env, { ACROPORA_OS_BASE_URL: "http://os.test", ACROPORA_OS_PRODUCT_SEARCH_TOKEN: "kereso-teszt-kulcs", AI_DOSE_GUARD_DEBUG: "true" });
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ hits: [{ name: "Fauna Marin AMIN 1000ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }] }), { status: 200 })) as typeof fetch;
+    try {
+      const kept = "Az adagolása: 0,5 ml / 100 liter / nap.";
+      // how many were left out is told to the question-set runner only
+      for (const [key, told] of [["question-set-run", 1], ["stage-test-client", undefined]] as const) {
+        const { body, saved: stored } = await run(`${kept} Ezt az adagot naponta add.`, key);
+        assert.deepEqual([body.answer, body.doseGuard, stored, (body as { doseTalkLeftOut?: number }).doseTalkLeftOut], [kept, null, [kept], told], key);
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+      process.env = saved;
+    }
   });
 
   it("adag nélküli válasz változatlan", async () => {
@@ -915,5 +934,88 @@ describe("a termék nevében álló kiszerelés nem adag", () => {
     const sentence = "Az Aquaforest Energy 50ml árát most nem látom.";
     assert.equal(guardAnswerDoses(sentence, hits(amin)).ok, false);
     assert.equal(guardAnswerDoses(sentence, hits()).ok, false);
+  });
+});
+
+/*
+  THE SEVEN FALSE STOPS OF 2026-12-24 (t-20261224-ai-adagor-hamis; acrobot 80317: safety first). RED IF one of the five that can be told apart from a dose costs the
+  answer again, OR if anything is let out for it: the sentences beside them are doses, or talk of one that nobody checked.
+*/
+describe("a hét téves megállítás, és ami mellettük áll", () => {
+  const hit = (name: string, dose?: string): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name, ...(dose ? { knowledge: [{ field: "dosing", value: dose }] } : {}) }] } });
+  const energy = hit("(Aquaforest Energy 50ml - KÖZELI LEJÁRATÚ TERMÉK (2022.10)");
+  const component = hit("Aquaforest - Component 1+2+3+ 3x5000ml");
+  const amin = hit("Fauna Marin AMIN 1000ml - aminosav, koralltáp", "0.5 ml/100 L/day");
+  const E = "Az Aquaforest Energy 50 ml egy koncentrált koralltáp";
+  const passes = (text: string, outcome: ProductSearchOutcome) => assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
+  const stops = (text: string, outcome: ProductSearchOutcome) => assert.equal(guardAnswerDoses(text, outcome).ok, false, text);
+
+  it("what the product is used for is no dose", () => {
+    passes(`${E}, főleg SPS-ek színezésére és táplálására használják, omega-3/6 zsírsavakkal, vitaminokkal, aminosavakkal és zooplankton-kivonattal.`, energy);
+    passes(`${E} SPS-ekre kihegyezve, de LPS-eknél és más koralloknál is használják, színezés- és kondíciójavítás céljából.`, energy);
+  });
+  for (const rest of [
+    "amit 10 korallhoz használják", "amit húsz korallhoz használják", "amit egy akváriumhoz használják", "másfél köbméterhez használják", "egyben a korallokhoz használják",
+    "a korallokhoz használják, egyben", "a korallokhoz használják, teljes egészében", "a korallokhoz használják, egy alkalomra", "a korallokhoz használják fel", "bőven a korallokhoz használják",
+    "medencébe öntve a korallokhoz használják", "esténként a korallokhoz használják", "a korallokhoz használják, naponta", "a korallokhoz használják, 100 literre", "a korallokhoz használjatok"
+  ])
+    it(`but this is: ${rest}`, () => stops(`${E}, ${rest}.`, energy));
+
+  it("the size of a set in the name, however the times sign is written", () => {
+    passes("A most látott adat szerint az Aquaforest Component 1+2+3+ 3×5000 ml bruttó ára 22 500 Ft.", component);
+    passes("Az Aquaforest Component 1+2+3+ 3 x 5000 ml ára 22 500 Ft.", component);
+    for (const text of ["Aquaforest Component 1+2+3+ 3×5000 ml naponta.", "Adagolj Aquaforest Component 1+2+3+ 3×5000 ml-t.", "Az Aquaforest Component 1+2+3+ 3×50 ml ára 5 Ft.", "Az Aquaforest Component 1+2+3+ 2×5000 ml ára 5 Ft."])
+      stops(text, component);
+  });
+
+  const DOSE = "A gyártói ajánlás szerint az adagolása: **0,5 ml / 100 liter akváriumvíz / nap.**";
+  it("a sentence about the confirmed dose is left out, and the dose stays", () => {
+    for (const talk of [
+      "Ezt az adagot a gyártó adatai alapján mondom, fix napi dózisként, nem kell hozzá külön mérés.",
+      "Ha szeretnél, megírhatod, mekkora a rendszered nettó víztérfogata, és segítek kiszámolni, ez hány ml napi adagot jelent."
+    ]) {
+      stops(`${DOSE} ${talk}`, amin);
+      assert.deepEqual(withoutDoseTalk(`${DOSE} ${talk}`, amin), { answer: DOSE, leftOut: 1, result: { ok: true, doseStatements: 1 } });
+      // in the middle, as a list item, and twice
+      assert.equal(withoutDoseTalk(`Koralltáp.\n\n- ${DOSE}\n- ${talk}\n- Este add.`, amin).answer, `Koralltáp.\n\n- ${DOSE}\n- Este add.`);
+      assert.equal(withoutDoseTalk(`${DOSE}\n  1. ${talk}\n  2. Este add.`, amin).answer, `${DOSE}\n  2. Este add.`);
+      assert.equal(withoutDoseTalk(`${talk} ${DOSE} ${talk}`, amin).leftOut, 2);
+    }
+  });
+  it("and nothing else is saved by it", () => {
+    const talk = "Ezt az adagot naponta add.";
+    for (const [text, outcome] of [
+      // an amount, in digits or in words, beside the right dose
+      [`${DOSE} Kezdőknek naponta 2 ml is elég.`, amin], [`${DOSE} Naponta egy cseppel többet adj.`, amin], [`${DOSE} Naponta fél adagot adj.`, amin],
+      [`${DOSE} Ezt az adagot napi háromszorosára emelheted.`, amin], [`${DOSE} Naponta dupla adagot adj.`, amin],
+      // no confirmed dose in what remains
+      [`Koralltáp. ${talk}`, amin], [`${DOSE} ${talk}`, energy], [`${DOSE.replace("0,5", "5")} ${talk}`, amin],
+      // more talk than three sentences: the answer is about the dose in some other way
+      [`${DOSE} ${`${talk} `.repeat(4)}`, amin]
+    ] as const) {
+      const { answer, leftOut, result } = withoutDoseTalk(text, outcome);
+      assert.deepEqual([answer, leftOut, result.ok], [text, 0, false], text);
+    }
+    const fine = `${DOSE} Este add.`;
+    assert.deepEqual(withoutDoseTalk(fine, amin), { answer: fine, leftOut: 0, result: { ok: true, doseStatements: 1 } });
+  });
+
+  it("two of the seven stay stopped: the sentence itself speaks of dosing, and no confirmed dose stands beside it", () => {
+    stops(`${E} SPS-ek színerősítésére, amit nagyon kis mennyiségben kell adagolni.`, energy);
+    assert.equal(withoutDoseTalk("Ha le tudod írni, pontosan mi szerepel a flakonon (ml / 100 l / nap stb.), segítek.", amin).result.ok, false);
+  });
+
+  it("the bottle in the sentence does not excuse an amount that is given", () => {
+    for (const text of [
+      "Adj 5 ml-t 100 literre, a flakont rázd fel.", "Tegyél 5 ml-t az akváriumba a flakonból.", "Adagolj 10 ml-t vízcserekor az üvegből.",
+      "Aquaforest Energy: 5 ml 100 literre, az üveg alján leülepedhet.", "5 ml / 100 l, lásd a flakont.", "Az üvegből 5 csepp jut 100 literenként.",
+      "Az üvegből 5 ml az akváriumba."
+    ])
+      stops(text, energy);
+    for (const text of [
+      "Az 500 ml-es flakon 10 000 literhez elegendő.", "A flakon tartalma 500 ml.",
+      "Ennek az Aquaforest Energy 50 ml kiszerelésnek az árát most nem látom a rendszerben."
+    ])
+      passes(text, { ok: true, result: { hits: [] } });
   });
 });
