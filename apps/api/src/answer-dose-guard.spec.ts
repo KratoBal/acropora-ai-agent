@@ -1350,4 +1350,19 @@ describe("the false stops of the rewrite run", () => {
     ])
       for (const outcome of both) assert.equal(ok(text, outcome), false, text);
   });
+
+  it("an amount without a unit, beside a period or a volume, is a dose (barracuda, #183)", () => {
+    for (const text of [
+      "Naponta ötöt adj.", "Hetente hármat tegyél a vízbe.", "100 literre öt elég.", "Napi öt.", "**Napi öt.**", "- naponta öt", "Napi adag: öt", "Naponta tizenötöt.", "Napi huszonöt elég.", "Hetente ezret.",
+      "Naponta a dupláját add.", "Naponta másfelet.", "Naponta fél.", "100 literre fél elég.", "Naponta kettő-három elég.", "Hetente huszonhét kell.", "Naponta 3 elég.", "Naponta 3 kell.", "Napi 5 a jó.", "Naponta 1/2 elég.",
+      "Hetente 1 löttyintés.", "Naponta kortynyit.", "100 literre naponta bőven adj.", "Nincs mindenkire érvényes heti adag. Naponta 3 elég."
+    ])
+      for (const outcome of both) assert.equal(ok(text, outcome), false, text);
+    // a count of times, of things or of degrees, and the words that only look like a number
+    for (const text of [
+      "Naponta háromszor etess.", "Hetente két alkalommal mérd.", "Naponta öt fokot is ingadozhat.", "Hetente egy vízcsere elég.", "A fény naponta hogyan hat?", "Napi nyolc óra fény elég.", "100 literre öt hal jut.",
+      "Naponta mérd, és az értéket jegyezd fel.", "A napi párolgás hetente változik, ez egy hét.", "Napi 24/7 megy a szivattyú.", "Minden nap emelkedik, és már 28 °C-ot, illetve 29 fokot mér.", "Naponta egy jó áramlás sokat segít.", "Ha naponta felmegy 28 fok fölé, az sok."
+    ])
+      for (const outcome of both) assert.equal(ok(text, outcome), true, text);
+  });
 });
