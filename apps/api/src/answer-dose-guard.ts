@@ -157,21 +157,30 @@ const PER_VOLUME = new RegExp(`${NUM}\\s*(?:l|ltr|liter|litre)-?(?:enkent|re|ra|
 
 /**
  * AN AMOUNT WITH NO UNIT THAT THE RULES ABOVE DO NOT SEE (barracuda, #183): written out ("Naponta ötöt adj.", "100 literre öt elég."), a digit that is only called enough ("Naponta 3
- * elég."), or a measure of the hand ("Naponta kortynyit", "100 literre naponta bőven adj."). Next to a period or an amount per volume it is a dose when it is the thing given: in
- * the accusative, or where the sentence, or its half, ends on it or says that it is enough. "Két alkalommal", "háromszor", "öt fok" are none of these; "hét" is the week and
- * "hogyan hat" the verb, so the two count only with the ending, or in a longer number; "fel" is "up" too
- * ("jegyezd fel"), so it counts right after the period or the volume.
+ * elég."), or a measure of the hand ("Naponta kortynyit"). Next to a period or an amount per volume it is a dose when it is the thing given: in the accusative, or where the
+ * sentence, or its half, ends on it or says that it is enough. "Két alkalommal", "háromszor", "öt fok" are none of these. "Hét" is the week, and it counts only in a longer number;
+ * "hat" is a verb and "fel" is "up" too ("hogyan hat", "jegyezd fel"), and they count right after the period or the volume.
  */
 const TENS = "(?:tizen|huszon|(?:harminc|negyven|otven|hatvan|hetven|nyolcvan|kilencven)-?)";
 const ENOUGH = "(?:is |a |mar )?(?:(?:eleg|elegendo|kell|jut|jar|javasolt|ajanlott|szukseges)\\b|jo\\s*(?:[.,;!?)]|$))";
 const GIVEN_COUNT = new RegExp(
   `\\b(?:${TENS}?(?:egyet|kettot|harmat|negyet|otot|hatot|nyolcat|kilencet)|${TENS}hetet|tizet|huszat|harmincat|(?:negyven|otven|hetven|kilencven)et|(?:hatvan|nyolcvan)at|szazat|ezret|(?:mas)?felet|negyedet|(?:dupla|tripla)jat)\\b|` +
     // "28 °C-ot," is an ending, not a five
-    `(?<!(?:\\b[a-z]{1,2}|\\d)-)\\b(?:${TENS}?(?:egy|ketto|harom|negy|ot|nyolc|kilenc)|${TENS}(?:hat|het)|tiz|husz|harminc|(?:negy|ot|het|kilenc)ven|(?:hat|nyolc)van|szaz|ezer|masfel|(?<=\\b(?:napi|naponta|heti|hetente|literre) )fel|(?:dupla|tripla)ja)(?=\\s*(?:[.,;!?)]|$|${ENOUGH}))|` +
-    `(?<![a-z])${NUM}\\s+${ENOUGH}|\\b(?:korty|csipet|loccs|lottyint|marek|marok)`
+    `(?<!(?:\\b[a-z]{1,2}|\\d)-)\\b(?:${TENS}?(?:egy|ketto|harom|negy|ot|nyolc|kilenc)|${TENS}(?:hat|het)|tiz|husz|harminc|(?:negy|ot|het|kilenc)ven|(?:hat|nyolc)van|szaz|ezer|masfel|(?<=\\b(?:napi|naponta|heti|hetente|literre) )(?:fel|hat)|(?:dupla|tripla)ja)(?=\\s*(?:[.,;!?)]|$|${ENOUGH}))|` +
+    `(?:(?<![a-z])${NUM}|[\u00bc-\u00be])\\s+${ENOUGH}|\\beleg(?:endo)?\\s+${NUM}\\s*(?:[.,;!?)]|$)|\\b(?:korty|csipet|loccs|lottyint|marek|marok|pipettanyi|(?:dupla|tripla)zd\\b)`
 );
-const VAGUE_AMOUNT = /\b(?:boven|bosegesen|keveset|kicsit|sokat|jo sokat|amennyi)\b/;
-const givenWithoutUnit = (s: string) => GIVEN_COUNT.test(s) || (VAGUE_AMOUNT.test(s) && DOSING_VERB.test(s));
+/**
+ * "Adj bele bőven": the vague word right beside the verb that puts it in. Anywhere else in the sentence it says something else ("pótold az elpárolgott vizet, ez sokat segít",
+ * "kicsit ingadozik"), and "pótol" and "tölt" are not these verbs: they are the evaporated water's (barracuda, #184).
+ */
+const PUTS_IN = "(?:adagol(?!as|o)[a-z]*|ad[jd][a-z]*|teg[yd][a-z]*|onts[a-z]*|csepegtes[a-z]*|cseppents[a-z]*)";
+const VAGUE_WORD = "(?:boven|bosegesen|keveset|kicsit|sokat|amennyi)";
+const INTO_IT = "(?:(?:bele|belole|hozza)\\s*,?\\s*)?";
+const VAGUE_GIVEN = new RegExp(`\\b${VAGUE_WORD}\\s+${INTO_IT}${PUTS_IN}\\b|\\b${PUTS_IN}\\s*,?\\s*${INTO_IT}${VAGUE_WORD}\\b`);
+/** "Hetente a víz negyedét cseréld le", "két teszt közül válassz egyet": a part of the water, or one of several. Where a dosing verb is there too, the number may be the dose. */
+const NO_GIVING = /\b(?:cserel[a-z]*|(?:viz|reszviz)csere[a-z]*|kozul)\b/;
+const PART_OR_ONE = /\b(?:egyet|felet|negyedet)\b/g;
+const givenWithoutUnit = (s: string) => VAGUE_GIVEN.test(s) || GIVEN_COUNT.test(NO_GIVING.test(s) && !DOSING_VERB.test(s) ? s.replace(PART_OR_ONE, " ") : s);
 
 /**
  * THE OPERANDS OF A SUM OF PURE NUMBERS ARE ARITHMETIC, NOT A DOSE ("2,5 × 7 = 17,5 liter", "2,5 x 7 = 17,5"): two numbers and a multiplication sign that
