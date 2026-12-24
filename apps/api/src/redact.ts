@@ -26,6 +26,7 @@ export const SECRET_ENVIRONMENT_KEYS = [
   "OPENAI_API_KEY",
   "API_ACCESS_TOKEN",
   "API_ACCESS_TOKENS",
+  "SHOP_ACCESS_TOKENS",
   "ACROPORA_OS_AI_SERVICE_TOKEN",
   "ACROPORA_OS_AI_CHAT_SETTINGS_TOKEN",
   "ACROPORA_OS_AI_CONTACT_TOKEN"
@@ -69,7 +70,7 @@ export function redactSecrets(
     result = result.split(value).join(REDACTED);
   }
 
-  // API_ACCESS_TOKENS holds several tokens in one value: each one is a secret on its own (B43)
+  // API_ACCESS_TOKENS and SHOP_ACCESS_TOKENS hold several tokens in one value: each one is a secret on its own (B43)
   for (const value of [...accessTokenValues(environment), ...shopSearchTokenValues(environment)]) {
     if (value.length < 8) continue;
     result = result.split(value).join(REDACTED);

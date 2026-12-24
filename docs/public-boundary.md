@@ -36,8 +36,8 @@ Acropora OS user-context endpoint
 
 ## A webshop in front
 
-A webshop's backend is such a layer (Acropora OS card 99a83bee). Its token is named `shop-...` in
-`API_ACCESS_TOKENS`, and that name alone puts its requests in the shop's mode (`shop-channel.ts`):
+A webshop's backend is such a layer (Acropora OS card 99a83bee). Its token stands in
+`SHOP_ACCESS_TOKENS` under a name `shop-...`, and that alone puts its requests in the shop's mode (`shop-channel.ts`):
 
 - **Nothing its customers write is stored here.** The history comes with each request (`history`,
   required), and the rows kept for our own counts have an empty text and no visitor. The shop decides

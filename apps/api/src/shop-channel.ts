@@ -1,3 +1,4 @@
+import { isShopCaller, parseAccessTokens, SHOP_TOKENS_ENV } from "./access-tokens.js";
 import type { ProductSearchConfig, ProductSearchOptions, ProductSearchOutcome, searchProducts } from "./product-search.js";
 import type { ConversationStore } from "./app.js";
 import { whatItNames, type TurnSearch } from "./product-search-earlier.js";
@@ -12,10 +13,9 @@ import { whatItNames, type TurnSearch } from "./product-search-earlier.js";
  *  3. A CUSTOMER READS THE ANSWER: of the product only what the shop itself would say (`forCustomers`).
  *  4. The shop's own facts (delivery fees, opening hours) come with the request, read from the shop's live settings (`shopInstructions`).
  *
- * WHICH CALLER IS A SHOP IS SAID BY THE NAME OF ITS TOKEN, `shop-...` (`API_ACCESS_TOKENS`), not by a setting of its own: a setting somebody forgets
- * would quietly store what guests write. The other direction is closed too: a caller that is not a shop and sends a history is refused.
+ * WHICH CALLER IS A SHOP IS SAID BY ITS TOKEN (`SHOP_ACCESS_TOKENS`, `isShopCaller`), not by a switch beside it: a switch somebody forgets would quietly
+ * store what guests write. The other direction is closed too: a caller that is not a shop and sends a history is refused.
  */
-export const isShopCaller = (name: string | undefined): name is string => name !== undefined && name.startsWith("shop-");
 
 /** `shop-stage=https://...`, comma separated: the OS whose catalogue that shop is answered from. */
 export const SHOP_SEARCH_URLS_ENV = "SHOP_PRODUCT_SEARCH_URLS";
@@ -42,15 +42,20 @@ function byShop(env: NodeJS.ProcessEnv, key: string): Map<string, string> {
   return found;
 }
 
-/** Every shop's search, for the start: a half set or malformed one stops the process instead of a shop that quietly sees no catalogue. */
-export function assertShopSearchConfig(env: NodeJS.ProcessEnv = process.env): string[] {
-  const [urls, tokens] = [byShop(env, SHOP_SEARCH_URLS_ENV), byShop(env, SHOP_SEARCH_TOKENS_ENV)];
-  for (const [name, url] of urls) {
+/** Every shop, for the start: a token, an address and a search token for each, or none of the three. A half set shop stops the process instead of quietly seeing no catalogue. */
+export function assertShopConfig(env: NodeJS.ProcessEnv = process.env): string[] {
+  const urls = byShop(env, SHOP_SEARCH_URLS_ENV);
+  for (const [name, url] of urls)
     if (!/^https?:\/\/[^\s/]+/.test(url)) throw new ShopConfigError(`${SHOP_SEARCH_URLS_ENV}: "${name}" has no http address`);
-    if (!tokens.has(name)) throw new ShopConfigError(`"${name}" has an address and no token in ${SHOP_SEARCH_TOKENS_ENV}`);
-  }
-  for (const name of tokens.keys()) if (!urls.has(name)) throw new ShopConfigError(`"${name}" has a token and no address in ${SHOP_SEARCH_URLS_ENV}`);
-  return [...urls.keys()];
+  const listed: [string, Set<string>][] = [
+    [SHOP_TOKENS_ENV, new Set(parseAccessTokens(env).map(({ name }) => name).filter(isShopCaller))],
+    [SHOP_SEARCH_URLS_ENV, new Set(urls.keys())],
+    [SHOP_SEARCH_TOKENS_ENV, new Set(byShop(env, SHOP_SEARCH_TOKENS_ENV).keys())]
+  ];
+  const shops = [...new Set(listed.flatMap(([, names]) => [...names]))];
+  for (const name of shops)
+    for (const [variable, names] of listed) if (!names.has(name)) throw new ShopConfigError(`"${name}" is missing from ${variable}`);
+  return shops;
 }
 
 /** Every token value of the shops' searches, for the log redaction pass. */

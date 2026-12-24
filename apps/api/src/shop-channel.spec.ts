@@ -3,10 +3,11 @@ import { after, afterEach, before, describe, it } from "node:test";
 
 import { pino } from "pino";
 
+import { assertAccessTokenConfig, callerFor } from "./access-tokens.js";
 import { buildApp, type AppDependencies, type AppLogger, type ConversationStore } from "./app.js";
 import { redactSecrets } from "./redact.js";
 import {
-  assertShopSearchConfig,
+  assertShopConfig,
   forCustomers,
   parseShopRequest,
   productsOfAnswer,
@@ -78,7 +79,8 @@ before(async () => {
   Object.assign(process.env, {
     NODE_ENV: "test",
     OPENAI_API_KEY: "test-openai-key",
-    API_ACCESS_TOKENS: `shop-stage=${SHOP},os-stage=${OS}`,
+    API_ACCESS_TOKENS: `os-stage=${OS}`,
+    SHOP_ACCESS_TOKENS: `shop-stage=${SHOP}`,
     SHOP_PRODUCT_SEARCH_URLS: "shop-stage=https://os-of-the-shop.test/",
     SHOP_PRODUCT_SEARCH_TOKENS: `shop-stage=${SEARCH}`,
     ACROPORA_OS_BASE_URL: "https://os-of-the-service.test",
@@ -243,31 +245,51 @@ describe("who gets the shop's mode", () => {
   });
 });
 
-describe("the shop's own search", () => {
-  const env = (urls?: string, tokens?: string): NodeJS.ProcessEnv => ({ SHOP_PRODUCT_SEARCH_URLS: urls, SHOP_PRODUCT_SEARCH_TOKENS: tokens });
+describe("a shop's settings", () => {
+  const LONG = "titkos-kulcs-ami-eleg-hosszu-0123456789";
+  const env = (tokens?: string, urls?: string, searchTokens?: string): NodeJS.ProcessEnv => ({
+    SHOP_ACCESS_TOKENS: tokens,
+    SHOP_PRODUCT_SEARCH_URLS: urls,
+    SHOP_PRODUCT_SEARCH_TOKENS: searchTokens
+  });
+  const good = env(`shop-a=${LONG}`, "shop-a=https://a.test", "shop-a=titkos-kulcs");
 
-  it("is one shop's only, and there is no other to fall back to", () => {
-    const both = { ...env("shop-a=https://a.test", "shop-a=aaaaaaaaaaaa"), ACROPORA_OS_BASE_URL: "https://x.test", ACROPORA_OS_PRODUCT_SEARCH_TOKEN: "xxxx" };
-    assert.deepEqual(shopSearchConfig("shop-a", both), { baseUrl: "https://a.test", token: "aaaaaaaaaaaa" });
+  it("the search is one shop's only, and there is no other to fall back to", () => {
+    const both = { ...good, ACROPORA_OS_BASE_URL: "https://x.test", ACROPORA_OS_PRODUCT_SEARCH_TOKEN: "xxxx" };
+    assert.deepEqual(shopSearchConfig("shop-a", both), { baseUrl: "https://a.test", token: "titkos-kulcs" });
     assert.equal(shopSearchConfig("shop-b", both), null);
   });
 
-  it("a half set or malformed one stops the start, and the token is never in the message", () => {
-    assert.deepEqual(assertShopSearchConfig(env()), []);
-    assert.deepEqual(assertShopSearchConfig(env("shop-a=https://a.test", "shop-a=titkos-kulcs")), ["shop-a"]);
-    for (const bad of [
-      env("shop-a=https://a.test"),
-      env(undefined, "shop-a=titkos-kulcs"),
-      env("shop-a=a.test", "shop-a=titkos-kulcs"),
-      env("os=https://a.test", "os=titkos-kulcs"),
-      env("shop-a=https://a.test", "titkos-kulcs"),
-      env("shop-a=https://a.test", "shop-a=titkos-kulcs,shop-a=titkos-kulcs")
-    ])
-      assert.throws(() => assertShopSearchConfig(bad), (error: Error) => !error.message.includes("titkos-kulcs"));
+  it("all three or none: anything else stops the start, and no token is in the message", () => {
+    assert.deepEqual(assertShopConfig(env()), []);
+    assert.deepEqual(assertShopConfig(good), ["shop-a"]);
+    for (const [bad, says] of [
+      [{ ...good, SHOP_ACCESS_TOKENS: "" }, /missing from SHOP_ACCESS_TOKENS/],
+      [{ ...good, SHOP_PRODUCT_SEARCH_URLS: "" }, /missing from SHOP_PRODUCT_SEARCH_URLS/],
+      [{ ...good, SHOP_PRODUCT_SEARCH_TOKENS: "" }, /missing from SHOP_PRODUCT_SEARCH_TOKENS/],
+      [{ ...good, SHOP_PRODUCT_SEARCH_URLS: "shop-a=a.test" }, /no http address/],
+      [{ ...good, SHOP_PRODUCT_SEARCH_TOKENS: "titkos-kulcs" }, /expected shop-name=value/],
+      [{ ...good, SHOP_PRODUCT_SEARCH_TOKENS: "shop-a=titkos-kulcs,shop-a=titkos-kulcs" }, /listed twice/],
+      [{ ...good, SHOP_ACCESS_TOKENS: "shop-a=titkos-kulcs" }, /shorter than/]
+    ] as [NodeJS.ProcessEnv, RegExp][])
+      assert.throws(() => assertShopConfig(bad), (error: Error) => says.test(error.message) && !error.message.includes("titkos"));
   });
 
-  it("its token is taken out of a log line", () => {
-    assert.equal(redactSecrets("x titkos-kulcs-2 y", env("shop-a=https://a.test", "shop-a=titkos-kulcs-1,shop-b=titkos-kulcs-2")), "x [redacted] y");
+  it("a shop's token stands in its own list, a shop's name is refused in the other, and an OS's name in this one", () => {
+    assert.equal(callerFor(`Bearer ${LONG}`, good)?.name, "shop-a");
+    for (const bad of [{ API_ACCESS_TOKENS: `shop-a=${LONG}` }, { SHOP_ACCESS_TOKENS: `os-live=${LONG}` }]) {
+      assert.throws(() => assertAccessTokenConfig(bad), /belongs in SHOP_ACCESS_TOKENS/);
+      assert.equal(callerFor(`Bearer ${LONG}`, bad), null);
+    }
+  });
+
+  it("a shop cannot share the OS's token, nor take over its conversations", () => {
+    assert.throws(() => assertAccessTokenConfig({ ...good, API_ACCESS_TOKENS: `os-live=${LONG}` }), /same token as "os-live"/);
+    assert.throws(() => assertAccessTokenConfig({ ...good, API_ACCESS_TOKEN_NAMESPACE_OF: "shop-a:default" }), /not a caller of API_ACCESS_TOKENS/);
+  });
+
+  it("both of its tokens are taken out of a log line", () => {
+    assert.equal(redactSecrets(`x titkos-kulcs-2 y ${LONG} z`, env(`shop-b=${"b".repeat(32)},shop-a=${LONG}`, "", "shop-a=titkos-kulcs-1,shop-b=titkos-kulcs-2")), "x [redacted] y [redacted] z");
   });
 });
 

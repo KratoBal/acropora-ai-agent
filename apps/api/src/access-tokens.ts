@@ -39,6 +39,13 @@ export const ACCESS_TOKENS_ENV = "API_ACCESS_TOKENS";
 export const NAMESPACE_OF_ENV = "API_ACCESS_TOKEN_NAMESPACE_OF";
 export const LEGACY_ACCESS_TOKEN_ENV = "API_ACCESS_TOKEN";
 export const LEGACY_CALLER = "default";
+/**
+ * The webshops' tokens (`shop-stage=<token>`), in a variable of their own: adding one never means rewriting the list that holds the live OS's token (acrobot
+ * 80764: the hosting panel does not show a stored list, it can only be overwritten). Same format and same checks as `API_ACCESS_TOKENS`.
+ */
+export const SHOP_TOKENS_ENV = "SHOP_ACCESS_TOKENS";
+/** The name says that a caller is a shop (`shop-channel.ts`), and the two lists agree on it: a `shop-` name in the other list stops the start. */
+export const isShopCaller = (name: string | undefined): name is string => name !== undefined && name.startsWith("shop-");
 
 /** Short enough to read in a log, strict enough that it cannot carry a separator or a path. */
 const CALLER_NAME = /^[a-z][a-z0-9-]{1,31}$/;
@@ -72,13 +79,14 @@ const digestOf = (value: string): Buffer => createHash("sha256").update(value, "
  */
 export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
   const entries: Entry[] = [];
-  const raw = environment[ACCESS_TOKENS_ENV]?.trim();
+  const names = new Set<string>();
+  const seen = new Map<string, string>();
 
-  if (raw) {
-    const names = new Set<string>();
-    const seen = new Map<string, string>();
+  const readList = (variable: string) => {
+    const raw = environment[variable]?.trim();
+    if (!raw) return;
     raw.split(",").forEach((part, index) => {
-      const at = `${ACCESS_TOKENS_ENV} entry ${index + 1}`;
+      const at = `${variable} entry ${index + 1}`;
       const separator = part.indexOf("=");
       if (separator < 0) throw new AccessTokenConfigError(`${at}: expected name=token`);
       const name = part.slice(0, separator).trim();
@@ -87,6 +95,8 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
         throw new AccessTokenConfigError(`${at}: caller name must match ${CALLER_NAME}`);
       if (name === LEGACY_CALLER)
         throw new AccessTokenConfigError(`${at}: "${LEGACY_CALLER}" is reserved for ${LEGACY_ACCESS_TOKEN_ENV}`);
+      if (isShopCaller(name) !== (variable === SHOP_TOKENS_ENV))
+        throw new AccessTokenConfigError(`${at}: a name beginning with "shop-" belongs in ${SHOP_TOKENS_ENV}, and only such a name`);
       if (names.has(name)) throw new AccessTokenConfigError(`${at}: caller "${name}" is listed twice`);
       if (token.length < MIN_NAMED_TOKEN_LENGTH)
         throw new AccessTokenConfigError(`${at} ("${name}"): token shorter than ${MIN_NAMED_TOKEN_LENGTH} characters`);
@@ -97,7 +107,9 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
       seen.set(key, name);
       entries.push({ name, namespace: `${name}/`, digest: digestOf(token) });
     });
-  }
+  };
+
+  readList(ACCESS_TOKENS_ENV);
 
   const inherited = environment[NAMESPACE_OF_ENV]?.trim();
   if (inherited) {
@@ -121,6 +133,9 @@ export function parseAccessTokens(environment: NodeJS.ProcessEnv): Entry[] {
     });
   }
 
+  // after the namespaces: a shop stores under its own name only, so it can neither keep nor take over another caller's
+  readList(SHOP_TOKENS_ENV);
+
   const legacy = environment[LEGACY_ACCESS_TOKEN_ENV];
   // a value of spaces only is no token (measured 2026-12-07: " " admitted a bare "Bearer" plus two spaces as the caller default);
   // an empty, blank or missing API_ACCESS_TOKEN means the legacy caller is gone, which is how it is retired
@@ -141,7 +156,7 @@ let cache: { raw: string; entries: Entry[] | AccessTokenConfigError } | null = n
 
 function currentEntries(environment: NodeJS.ProcessEnv): Entry[] | AccessTokenConfigError {
   // keyed on every raw value: a test, or a rotation, that changes the environment is seen at once
-  const raw = [ACCESS_TOKENS_ENV, LEGACY_ACCESS_TOKEN_ENV, NAMESPACE_OF_ENV].map((k) => environment[k] ?? "").join("\u0000");
+  const raw = [ACCESS_TOKENS_ENV, SHOP_TOKENS_ENV, LEGACY_ACCESS_TOKEN_ENV, NAMESPACE_OF_ENV].map((k) => environment[k] ?? "").join("\u0000");
   if (cache?.raw !== raw) {
     let entries: Entry[] | AccessTokenConfigError;
     try {
@@ -194,10 +209,8 @@ export function assertAccessTokenConfig(environment: NodeJS.ProcessEnv = process
 
 /** Every configured token value, for the log redaction pass. */
 export function accessTokenValues(environment: NodeJS.ProcessEnv): string[] {
-  const raw = environment[ACCESS_TOKENS_ENV];
-  if (!raw) return [];
-  return raw
-    .split(",")
+  return [environment[ACCESS_TOKENS_ENV], environment[SHOP_TOKENS_ENV]]
+    .flatMap((raw) => (raw ?? "").split(","))
     .map((part) => part.slice(part.indexOf("=") + 1).trim())
     .filter((value) => value.length > 0);
 }

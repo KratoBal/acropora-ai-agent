@@ -1,7 +1,7 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type OpenAI from "openai";
 import { pool } from "./db.js";
-import { callerFor } from "./access-tokens.js";
+import { callerFor, isShopCaller } from "./access-tokens.js";
 import {
   conversationBelongsToClient,
   createConversation,
@@ -117,7 +117,6 @@ import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contac
 import { outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
 import { searchProducts } from "./product-search.js";
 import {
-  isShopCaller,
   parseShopRequest,
   productsOfAnswer,
   shopConversations,
