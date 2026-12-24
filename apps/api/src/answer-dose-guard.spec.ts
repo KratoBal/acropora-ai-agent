@@ -1090,7 +1090,7 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
       "Fél üveg 100 literre.", "Fél üveg 100 literre elég.", "Adj hozzá negyed flakont.", "Másfél üveget minden este.", "Fél kupakkal 100 literenként: fél kupak 100 literre.",
       "Egy üveget 1000 literhez.", "Két flakont önts az akváriumba.", "1 üveg 500 literre.",
       "Önts bele fél üveggel.", "Fél üvegnyit adj hozzá.", "Az üveg felét öntsd az akváriumba.", "Fél ampulla 100 literre.", "Fél dobozzal tegyél bele.",
-      "Önts két flakont az akváriumba, két hétig tart.", "Két flakon kell az akváriumba, és két hétig tart.", "Két flakon megy a rendszerbe, a hatása két hétig tart."
+      "Önts két flakont az akváriumba, két hétig tart.", "Két flakon kell az akváriumba, és két hétig tart.", "Két flakon kell az akváriumodba, és két hétig tart.", "Két flakon megy a rendszerbe, a hatása két hétig tart."
     ])
       stops(text, none);
     for (const text of [

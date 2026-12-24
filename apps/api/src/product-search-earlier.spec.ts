@@ -257,6 +257,9 @@ describe("the search of a question that names no product", () => {
         DOSE, "A Fauna Marin AMIN adagja naponta 0,5 ml 100 literre.", "Az AMIN-ból naponta 0,5 ml kell 100 literre.", "A Fauna Marin AMIN 1000ml adagolása: 0,5 ml / 100 liter / nap.",
         "Az Amin adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja:\n- naponta 0,5 ml 100 literre", "A Fauna Marin AMIN jó választás. A gyártó szerint naponta 0,5 ml 100 literre.",
         "Az AMIN jó választás. Az adagja naponta 0,5 ml 100 literre.", "Az AMIN jó választás. A Fauna Marin ajánlása: naponta 0,5 ml 100 literre.", "Az AMIN jó választás. Naponta 0,5 ml kell 100 literre.",
+        // as gpt-5.1 wrote it in the measurement of 2026-12-24: one bare heading between the name and the dose
+        "A Fauna Marin AMIN egy koncentrált aminosavkeverék.\n\nA gyártó ajánlása szerint:\n- **Adag:** **0,5 ml / 100 liter / nap**", "Az AMIN koralltáp.\n\nA forgalmazó adatai alapján az adagolás:\n**0,5 ml / 100 liter akváriumvíz / nap** az irányadó adag.",
+        ...["Belőle", "Általában", "A katalógusunk szerint", "Az akváriumodhoz", "A hivatalos adagja", "A gyártó javasolja:", "A csomagolás szerint", "A gyártó ezt írja:"].map((start) => `Az AMIN koralltáp. ${start} naponta 0,5 ml 100 literre.`),
         "**AMIN**\n- Mennyiség: naponta 0,5 ml 100 literre", "**Fauna Marin AMIN**\n- Adagolás: naponta 0,5 ml 100 literre", "Szia! Az AMIN adagja naponta 0,5 ml 100 L vízre.",
         "Az Aquaforest Energy adagját nem tudom. Az AMIN adagja naponta 0,5 ml 100 literre."
       ])
@@ -270,6 +273,9 @@ describe("the search of a question that names no product", () => {
         // a subject of its own, in small letters, after a sentence about the asked one (barracuda, 80519)
         "Az AMIN jó választás. Az energy adagja naponta 0,5 ml 100 literre.", "Az AMIN jó választás. A magnézium adagja naponta 0,5 ml 100 literre.", "Az AMIN mellé a magnézium is kell. Abból naponta 0,5 ml 100 literre.",
         "Az AMIN jó választás. A koralltáp adagja naponta 0,5 ml 100 literre.",
+        // the heading says something else, there are two of them, or the line over it is about another product
+        "Az AMIN jó választás.\nAz energy adagolása:\n- naponta 0,5 ml 100 literre", "Az AMIN jó választás.\nAdagolás:\nA gyártó szerint:\n- naponta 0,5 ml 100 literre", "Az Aquaforest Energy is jó.\nAdagolás:\n- naponta 0,5 ml 100 literre",
+        "Az AMIN jó választás.\nAdagolás:\n- energy: naponta 0,5 ml 100 literre", "Az AMIN jó választás. Ez a gyártó ajánlása. Naponta 0,5 ml 100 literre.",
         "A kalkwasser adagja naponta 0,5 ml 100 literre.", "A másik adagja naponta 0,5 ml 100 literre.", "Mindkettőből naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), false, text);
@@ -279,6 +285,20 @@ describe("the search of a question that names no product", () => {
       const { turn } = await ask(ASKS, found(), [question], { [question]: found([name, FIXED]) });
       const out = (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn)).ok;
       assert.deepEqual([out("A Red M adagja naponta 0,5 ml 100 literre."), out("A Fauna Marin adagja naponta 0,5 ml 100 literre.")], [true, false]);
+    });
+    // RED IF the mark in a product's name cuts the sentence, or one at a real sentence end does not
+    it("reads a name with a sentence mark in it whole", async () => {
+      const D = "naponta 0,5 ml 100 literre";
+      const outOf = async (name: string, ask1: string) => {
+        const { turn } = await ask(ASKS, found(), [ask1], { [ask1]: found([name, FIXED]) });
+        return (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn));
+      };
+      const xepta = await outOf("Xepta NP-Out! - nitrát- és foszfátmegkötő 500ml", "Mennyibe kerül a Xepta NP-Out! 500ml?");
+      for (const text of [`A Xepta NP-Out! nitrát adagja ${D}.`, `A Xepta NP-Out! adagja ${D}.`, `**Xepta NP-Out!** adagja ${D}.`]) assert.equal(xepta(text).ok, true, text);
+      assert.deepEqual(xepta("Használd az NP-Out! Naponta 9 ml 100 literre."), { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: "Naponta 9 ml 100 literre" });
+      assert.deepEqual(xepta("A Xepta NP-Out! adagja naponta 9 ml 100 literre."), { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: "A Xepta NP-Out! adagja naponta 9 ml 100 literre" });
+      const bassleer = await outOf("Dr. Bassleer Biofish Tonic 60ml", "Mennyibe kerül a Dr. Bassleer Biofish Tonic 60ml?");
+      assert.equal((bassleer("A Dr. Bassleer Tonic adagja naponta 9 ml 100 literre.") as { sentence: string }).sentence, "A Dr. Bassleer Tonic adagja naponta 9 ml 100 literre");
     });
     it("counts the packs of one product as one, and a pack without facts takes nothing away", async () => {
       const line = "Milyen kiszerelésben van a Fauna Marin AMIN?";

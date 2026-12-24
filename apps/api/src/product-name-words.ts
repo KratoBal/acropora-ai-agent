@@ -84,9 +84,10 @@ const DOSE_SENTENCE_WORDS = new Set(
   `a az ez ezt ezek ennek ebbol ebben igen tehat igy itt akkor ha es de
   adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
   napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
-  kell mennyiseg mennyisege gyakorisag gyakorisaga
+  kell mennyiseg mennyisege gyakorisag gyakorisaga belole altalaban
+  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado
   gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
-  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
+  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
   sps lps koralltap aminosav`
     .split(/\s+/)
     .filter(Boolean)
