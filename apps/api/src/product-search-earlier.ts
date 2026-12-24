@@ -1,5 +1,5 @@
 import { classifyProductContext } from "./product-context.js";
-import { isPackOf, lineName, sizesOf, withoutSizes } from "./product-pack.js";
+import { isPackOf, isSameProduct, lineName, sizesOf, withoutSizes } from "./product-pack.js";
 import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -37,7 +37,10 @@ const QUESTION_WORDS = new Set(
   rendelheto rendelhetek rendelhetem rendelni rendeles rendelesre megrendelheto megrendelni rendelnem megrendelnem vehetek vehetem venni vennek vennem megvenni megveheto vasarolhato
   bolt boltban uzlet uzletben uzletetekben webshop webshopban weboldalon szallitas szallitasa szallitassal szallitjatok szallitani atveheto atvehetem atvetel
   darab darabja darabot darabbol darabonkent db akcio akcios akcioban kedvezmeny kedvezmenyes kedvezmennyel termek termeket termeknek termekbol
-  adagolas adagolasa adagolasat adagoljam adagoljak adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznaljak hasznalni hasznalhatom naponta hetente`
+  adagolas adagolasa adagolasat adagoljam adagoljak adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznaljak hasznalni hasznalhatom naponta hetente
+  adagok adagokat adagolja adagoljatok adagolod adj adjak adjam adjunk adni adhatok adhatom tegyek tegyem tegyunk tenni tehetek bele ontsek onteni cseppentsek csepp cseppet ml millilitert
+  gyakran gyakrabban ritkabban surun hanyszor napi heti havi havonta nap naponkent hetenkent literenkent reggel este meddig ideig
+  mire valo mukodik mukodnek mukodese hasznalata hasznalhato hasznaljatok kerulnek erkezik erkezne garancia garanciaja`
     .split(/\s+/)
     .filter(Boolean)
 );
@@ -56,7 +59,9 @@ const NO_SIZE = [
     `(?<![a-z0-9.,])\\d+(?:[.,]\\d+)?\\s*(?:l|liter|literes)\\s+(?:(?:nano|kis|kicsi|nagy|nagyobb|kisebb|tengeri|tengervizes|sosvizi|sosvizes|korallos|sajat|meglevo)\\s+)?${TANK}(?:hoz|hez|ba|be|ban|ben|nak|nek|nal|nel|ra|re)(?![a-z])`,
     "g"
   ),
-  new RegExp(`(?<![a-z])${TANK}(?:hoz|hez|ba|be)(?![a-z])`, "g")
+  new RegExp(`(?<![a-z])${TANK}(?:hoz|hez|ba|be)(?![a-z])`, "g"),
+  // "300 literre", "200 literhez", "100 l-enként": with this ending the litres are the water, no tank's word needed (barracuda, #167)
+  /(?<![a-z0-9.,])\d+(?:[ .]000)*(?:[.,]\d+)?\s*(?:l|liter)-?(?:re|hez|enkent|be|ben|nel)(?![a-z])/g
 ];
 const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** "50ml" and "50 ml" are the same size; "6045-ös" and "kg-os" are the word with an ending. */
@@ -101,6 +106,18 @@ export function whatItNames(question: string): "product" | "pack" | "nothing" {
   return pack || sizesOf(plain).size > 0 ? "pack" : "nothing";
 }
 
+/**
+ * IN A FOLLOW-UP, A WORD OF THE QUESTION HAS TO STAND IN A FOUND NAME (acrobot 80346). The list of question words will always miss one, and the search reads the
+ * descriptions too: "gyakran" stands in 64 of them, "kell" in 298, in no name. NOT FOR A FIRST QUESTION: 13 of 95 usual words for a kind of product ("fehérjelehabzó",
+ * "homok", "szelep") stand only in descriptions as well (UNAS export of 2026-11-14, 1919 products), and there nothing else could be meant.
+ */
+function isNamedIn(question: string, names: readonly string[]): boolean {
+  const asked = wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word));
+  // "habot" and "hab", "koralltáp" and "koralltápok"; a number is itself or nothing
+  const alike = (one: string, other: string) => one === other || (/^[a-z]{3,}$/.test(one) && other.startsWith(one) && other.length - one.length <= 4);
+  return names.some((name) => wordsOf(name).some((own) => asked.some((word) => alike(word, own) || alike(own, word))));
+}
+
 const hitNames = (outcome: ProductSearchOutcome): string[] => {
   const hits = outcome.ok ? (outcome.result as { hits?: unknown })?.hits : null;
   return Array.isArray(hits) ? hits.map((hit) => String((hit as { name?: unknown })?.name ?? "")).filter((name) => name !== "") : [];
@@ -120,8 +137,8 @@ export interface TurnSearch {
   outcome: ProductSearchOutcome;
   /** The products were found for an earlier question of the customer, not for this one. */
   fromEarlierQuestion: boolean;
-  /** The customer asks for another pack of the product asked about before, and the catalogue has none like that. */
-  missingPack?: true;
+  /** They ask for another pack of the product asked about before: the catalogue has none like that, or that question fits several products. */
+  noPack?: "missing" | "unclear";
 }
 
 const onlyHits = (outcome: ProductSearchOutcome, keep: (name: string) => boolean): ProductSearchOutcome => {
@@ -139,35 +156,44 @@ export async function searchProductsForTurn(
   const asks = whatItNames(message);
   const outcome = await search({ query: message });
   const own = classifyProductContext(outcome);
-  if (own !== "empty" && (own !== "hits" || asks === "product")) return { outcome, fromEarlierQuestion: false };
+  if (own !== "empty" && (own !== "hits" || (asks === "product" && (earlier.length === 0 || isNamedIn(message, hitNames(outcome)))))) return { outcome, fromEarlierQuestion: false };
   const nothing: TurnSearch = { outcome: onlyHits(outcome, () => false), fromEarlierQuestion: false };
   // this question and every one passed over on the way back: a product named between the two is the one they ask about now
   const after = asks === "product" ? [message] : [];
   let packAsked = asks === "pack" ? message : null;
-  for (const question of earlier.slice(0, EARLIER_QUESTIONS)) {
+  for (const [index, question] of earlier.slice(0, EARLIER_QUESTIONS).entries()) {
     const names = whatItNames(question);
     if (names === "pack") packAsked ??= question;
     // its own search was noise then too, so it is not asked again
     if (names !== "product") continue;
     const found = await search({ query: question }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
     const state = classifyProductContext(found);
-    if (state === "empty") {
+    if (state === "empty" || (state === "hits" && index < earlier.length - 1 && !isNamedIn(question, hitNames(found)))) {
       after.push(question);
       continue;
     }
     if (state !== "hits" || !after.every((asked) => asksOnlyAbout(asked, hitNames(found)))) break;
     if (packAsked === null) return { outcome: found, fromEarlierQuestion: true };
     const packs = await otherPacks(found, question, packAsked, search);
-    if (classifyProductContext(packs) === "empty") return { ...nothing, missingPack: true };
+    if (packs === null) return { ...nothing, noPack: "unclear" };
+    if (classifyProductContext(packs) === "empty") return { ...nothing, noPack: "missing" };
     return { outcome: packs, fromEarlierQuestion: asks !== "pack" && packs.ok };
   }
   return nothing;
 }
 
-/** The asked pack of the product the earlier question was about: among what that question found, or by the product's name without its size. */
-async function otherPacks(found: ProductSearchOutcome, question: string, packAsked: string, search: typeof searchProducts): Promise<ProductSearchOutcome> {
+/**
+ * The asked pack of the product the earlier question was about: among what that question found, or by the product's name without its size. NULL WHEN IT FITS SEVERAL
+ * PRODUCTS (barracuda, #167): the first hit was taken then, so after "Milyen koralltápot ajánlasz?" the litre pack of whichever stood first came, with its dose.
+ */
+async function otherPacks(found: ProductSearchOutcome, question: string, packAsked: string, search: typeof searchProducts): Promise<ProductSearchOutcome | null> {
   const names = hitNames(found);
-  const base = names.find((name) => asksOnlyAbout(question, [name])) ?? names[0]!;
+  // "Reef Salt" may mean "Reef Salt+" too, but not the other way round
+  const plus = /\p{L}\+/u;
+  const fitting = names.filter((name) => asksOnlyAbout(question, [name]) && (!plus.test(question) || plus.test(name)));
+  const meant = fitting.length > 0 ? fitting : names;
+  const base = meant[0]!;
+  if (!meant.every((name) => isSameProduct(base, name))) return null;
   const sizes = sizesOf(plainOf(packAsked));
   const isAsked = (name: string): boolean => isPackOf(base, name, sizes);
   const here = onlyHits(found, isAsked);

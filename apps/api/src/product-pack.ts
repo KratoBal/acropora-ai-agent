@@ -6,8 +6,8 @@
 const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 const UNITS: Record<string, [kind: "ml" | "g", times: number]> = { ml: ["ml", 1], cl: ["ml", 10], dl: ["ml", 100], l: ["ml", 1000], liter: ["ml", 1000], g: ["g", 1], gr: ["g", 1], gramm: ["g", 1], kg: ["g", 1000], kilo: ["g", 1000] };
-/** "1 literes", "250 ml-es", "7,5kg". Not the 5000 of "3x5000ml": that pack is not a five-litre one. */
-const SIZE = /(?<![a-z0-9.,×])(\d{1,6}(?:[.,]\d{1,3})?|fel|egy)\s*(ml|cl|dl|liter|l|gramm|gr|g|kg|kilo)(?:-?(?:es|os|as|s))?(?![a-z0-9/])/g;
+/** "1 literes", "1 literesből", "250 ml-es", "7,5kg". Not the 5000 of "3x5000ml": that pack is not a five-litre one. */
+const SIZE = /(?<![a-z0-9.,×])(\d{1,6}(?:[.,]\d{1,3})?|fel|egy)\s*(ml|cl|dl|liter|l|gramm|gr|g|kg|kilo)(?:-?(?:es|os|as|s)(?:[aeo]?t|bol|rol|ben|ban|re|ra|nek|nak|hez|hoz|nel|nal|ert)?)?(?![a-z0-9/])/g;
 const NUMBERS: Record<string, number> = { fel: 0.5, egy: 1 };
 
 /** The sizes a text names, in ml or g: "1 literes" and "1000ml" are the same. */
@@ -32,10 +32,15 @@ const lineOf = (name: string): Set<string> =>
       .filter((word) => word !== "" && !PACKING.has(word))
   );
 
+/** Are the two names packs of one product? */
+export function isSameProduct(one: string, other: string): boolean {
+  const [words, others] = [lineOf(one), lineOf(other)];
+  return words.size > 0 && words.size === others.size && [...words].every((word) => others.has(word));
+}
+
 /** Is `name` a pack of the product `base`, in one of the asked sizes (or in any, when none was named)? */
 export function isPackOf(base: string, name: string, sizes: ReadonlySet<string>): boolean {
-  const [one, other] = [lineOf(base), lineOf(name)];
-  if (one.size === 0 || one.size !== other.size || [...one].some((word) => !other.has(word))) return false;
+  if (!isSameProduct(base, name)) return false;
   const own = sizesOf(name);
   return sizes.size === 0 ? own.size > 0 : [...sizes].some((size) => own.has(size));
 }

@@ -78,6 +78,19 @@ export const MISSING_PACK_INSTRUCTIONS = [
   NO_PRICE_WITHOUT_DATA
 ].join("\n");
 
+/** They ask for another pack, and what they asked before fits several products (barracuda, #167). "We did not find it" would not be true here: nothing was searched. */
+export const UNCLEAR_PACK_INSTRUCTIONS = [
+  "A vásárló egy MÁSIK KISZERELÉST kérdez, de az előző kérdésére TÖBB KÜLÖNBÖZŐ TERMÉK is",
+  "illik, ezért nem tudjuk, melyiknek a kiszerelésére gondol. Nem kerestünk rá.",
+  "",
+  "- Kérdezd meg, melyik termékre gondol. Ha ebben a beszélgetésben már megneveztél több",
+  "  szóba jövő terméket, sorold fel a nevüket, hogy választhasson.",
+  "- Ne válassz helyette, és egyiknek se mondd az árát, a készletét vagy az adagját.",
+  "- Ne állítsd, hogy ilyen kiszerelés nincs, vagy hogy nem találtuk.",
+  "",
+  NO_PRICE_WITHOUT_DATA
+].join("\n");
+
 /**
  * What the model is told when the search itself failed.
  *
@@ -216,7 +229,7 @@ export const EARLIER_QUESTION_RULES = [
 export function productContextInstructions(
   outcome: ProductSearchOutcome,
   fromEarlierQuestion = false,
-  missingPack = false
+  noPack?: "missing" | "unclear"
 ): string {
   const state = classifyProductContext(outcome);
 
@@ -230,7 +243,8 @@ export function productContextInstructions(
       : SEARCH_UNAVAILABLE_INSTRUCTIONS;
   }
 
-  if (state === "empty") return missingPack ? MISSING_PACK_INSTRUCTIONS : EMPTY_RESULT_INSTRUCTIONS;
+  if (state === "empty")
+    return noPack === "missing" ? MISSING_PACK_INSTRUCTIONS : noPack === "unclear" ? UNCLEAR_PACK_INSTRUCTIONS : EMPTY_RESULT_INSTRUCTIONS;
 
   return [
     ...(fromEarlierQuestion ? [EARLIER_QUESTION_RULES, ""] : []),
