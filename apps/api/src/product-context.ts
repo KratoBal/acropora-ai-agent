@@ -91,20 +91,36 @@ export const KNOWLEDGE_ANSWER_RULES = [
 ].join("\n");
 
 /**
- * WHAT A NULL SAYS (Acropora OS card ec5ba51e). For a product the OS owns, the search sends null wherever it does not know the price or the
- * stock (no own price, variants at different prices, a variant no stocktake has counted), and 0 only where somebody has counted. Until now
- * no rule here named null, so a missing price could become a guess, and an unknown stock a "none left". An amount written in a
- * description is not the price field either: one coral's text says "1000Ft/fej" (the test shop, 2026-12-24), three others a delivery fee.
+ * WHAT A NULL AND A ZERO SAY (Acropora OS card ec5ba51e). The OS sends null wherever it does not know the price or the stock (no own price,
+ * variants at different prices, a variant no stocktake has counted, always for a package). Until now no rule here named null, so a missing
+ * price could become a guess, and an unknown stock a "none left". An amount written in a description is not the price field either: one
+ * coral's text says "1000Ft/fej" (the test shop, 2026-12-24), three others a delivery fee.
+ *
+ * FOUR LIMITS, from barracuda's review of #163, so that the rule does not hide what we do know:
+ *  - the OS sends a known gross beside a null net on purpose (a VAT rate missing or differing between the variants);
+ *  - the price and the stock are two facts, one missing does not take the other away;
+ *  - a missing value is said only to a question about it, not beside a dosing answer;
+ *  - a 0 is counted only where the source is "acropora"; UNAS's own 0 is told as the shop's data. Neither means "cannot be ordered": Balázs
+ *    decided on 2026-08-27 that a product at 0 is "Rendelhető". The model does not claim that either, the block does not say it.
  */
 export const UNKNOWN_VALUE_RULES = [
-  "2. A null azt jelenti, hogy NEM TUDJUK, akár az egész `price` vagy `stock` null, akár",
-  "   csak a benne álló érték.",
-  "   - Null árnál mondd ki, hogy az árat most nem látod. Ne becsülj, ne adj",
-  "     nagyságrendet, akkor sem, ha kérik, és a leírásban álló összeget se add tovább",
-  "     a termék áraként.",
-  "   - Null készletnél mondd ki, hogy a készletet most nem látod. Ne mondd, hogy van,",
-  "     és azt se, hogy nincs vagy elfogyott.",
-  "   - A 0 mennyiség viszont tudott adat: nincs raktáron.",
+  "2. A `price` és a `stock` null értéke azt jelenti, hogy NEM TUDJUK. Nem nullát jelent,",
+  "   és nem azt, hogy nincs.",
+  "   - Az ár és a készlet két külön adat: ha az egyik null, a másikat, ha ismert, akkor",
+  "     is mondd.",
+  "   - Az ár a `gross`. Ha az ismert, mondd ki, akkor is, ha a `net` vagy az `at` null.",
+  "   - Ha a kérdés az árra irányult, és a `price` vagy a `gross` null: mondd ki, hogy az",
+  "     árat most nem látod. Ne becsülj, ne adj nagyságrendet, akkor sem, ha kérik, és a",
+  "     leírásban álló összeget se add tovább a termék áraként.",
+  "   - Ha a kérdés a készletre irányult, és a `stock` vagy a `quantity` null: mondd ki,",
+  "     hogy a készletet most nem látod. Ne mondd, hogy van, és azt se, hogy nincs vagy",
+  "     elfogyott.",
+  "   - Ha a kérdés egyikre sem irányult, a hiányzó árat vagy készletet ne hozd szóba.",
+  '   - A `quantity` 0 tudott adat. "acropora" `source` mellett: most nincs raktáron.',
+  '     "unas" `source` mellett: a webshop adata szerint most nincs raktáron, ezt így',
+  "     mondd. Egyiknél se mondd, hogy a termék nem kapható vagy nem rendelhető, de azt",
+  "     se állítsd, hogy rendelhető: az adat erről nem szól. Ha ezt kérdezik, a termék",
+  "     oldalát vagy az üzletet ajánld, link nélkül.",
   "   - Másik termék árát vagy készletét ne add a kérdezett termék helyett."
 ].join("\n");
 

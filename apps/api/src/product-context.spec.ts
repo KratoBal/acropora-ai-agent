@@ -129,8 +129,27 @@ describe("what the model is told about the catalogue", () => {
     const instructions = productContextInstructions(withHits);
     assert.ok(instructions.includes(UNKNOWN_VALUE_RULES));
     assert.ok(instructions.indexOf(UNKNOWN_VALUE_RULES) < instructions.indexOf(PRODUCT_CONTEXT_OPEN));
-    for (const must of ["NEM TUDJUK", "Ne becsülj", "a leírásban álló összeget se", "az árat most nem látod", "a készletet most nem látod", "azt se, hogy nincs", "A 0 mennyiség viszont tudott adat: nincs raktáron", "Másik termék árát"])
-      assert.ok(UNKNOWN_VALUE_RULES.includes(must), must);
+    // read as one line, so that a sentence may be wrapped anywhere
+    const rule = UNKNOWN_VALUE_RULES.replace(/\s+/g, " ");
+    for (const must of [
+      "A `price` és a `stock` null értéke azt jelenti, hogy NEM TUDJUK",
+      "Ne becsülj, ne adj nagyságrendet, akkor sem, ha kérik",
+      "a leírásban álló összeget se add tovább",
+      "mondd ki, hogy a készletet most nem látod. Ne mondd, hogy van, és azt se, hogy nincs",
+      "Másik termék árát",
+      // what we DO know is said (barracuda, #163)
+      "Az ár a `gross`. Ha az ismert, mondd ki, akkor is, ha a `net` vagy az `at` null",
+      "két külön adat: ha az egyik null, a másikat, ha ismert, akkor is mondd",
+      "Ha a kérdés az árra irányult, és a `price` vagy a `gross` null",
+      "Ha a kérdés a készletre irányult, és a `stock` vagy a `quantity` null",
+      "Ha a kérdés egyikre sem irányult, a hiányzó árat vagy készletet ne hozd szóba",
+      '"acropora" `source` mellett: most nincs raktáron',
+      '"unas" `source` mellett: a webshop adata szerint most nincs raktáron',
+      "Egyiknél se mondd, hogy a termék nem kapható vagy nem rendelhető",
+      "azt se állítsd, hogy rendelhető: az adat erről nem szól",
+      "a termék oldalát vagy az üzletet ajánld, link nélkül"
+    ])
+      assert.ok(rule.includes(must), must);
     for (const other of [NO_PRODUCT_CONTEXT_INSTRUCTIONS, EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
       assert.ok(!other.includes(UNKNOWN_VALUE_RULES));
   });
@@ -141,7 +160,7 @@ describe("what the model is told about the catalogue", () => {
   });
 
   it("a null és a 0 változatlanul megy a modell elé, egyik sem lesz a másik", () => {
-    const result = { hits: [{ name: "A", price: null, stock: null }, { name: "B", price: { gross: 100 }, stock: { quantity: 0 } }] };
+    const result = { hits: [{ name: "A", price: null, stock: null }, { name: "B", price: { net: null, gross: 100 }, stock: { quantity: 0, source: "unas" } }] };
     const block = productContextInstructions({ ok: true, result }).split(PRODUCT_CONTEXT_OPEN)[1]!.split(PRODUCT_CONTEXT_CLOSE)[0]!;
     assert.deepEqual(JSON.parse(block), result);
   });
