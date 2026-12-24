@@ -702,6 +702,10 @@ describe("a provider slowdown measured on the model call", () => {
   it("modelTimingOf: whole non-negative numbers, a missing count null, anything else null", () => {
     assert.deepEqual(modelTimingOf({ modelMs: 28_000, inputTokens: 3000, outputTokens: 900 }), { modelMs: 28_000, inputTokens: 3000, outputTokens: 900 });
     assert.deepEqual(modelTimingOf({ modelMs: 5, inputTokens: null, outputTokens: null }), { modelMs: 5, inputTokens: null, outputTokens: null });
+    // the thinking and the cache are kept when sent (null too), and left out when not or when they are no counts
+    const thought = { modelMs: 5, inputTokens: 9, outputTokens: 7, reasoningTokens: 4, cachedInputTokens: null, reasoningEffort: "low" };
+    assert.deepEqual(modelTimingOf(thought), thought);
+    assert.deepEqual(modelTimingOf({ ...thought, reasoningTokens: "4", cachedInputTokens: -1, reasoningEffort: 3 }), { modelMs: 5, inputTokens: 9, outputTokens: 7 });
     for (const bad of [null, undefined, "x", { modelMs: -1, inputTokens: 1, outputTokens: 1 }, { modelMs: 1.5, inputTokens: 1, outputTokens: 1 }, { modelMs: 1, inputTokens: "3", outputTokens: 1 }, { modelMs: 1 }])
       assert.equal(modelTimingOf(bad), null, JSON.stringify(bad));
   });

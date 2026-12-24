@@ -235,6 +235,10 @@ export interface ModelTiming {
   modelMs: number;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Thinking, in the output count; and input read from the cache. Absent where the server did not send it (an older one). */
+  reasoningTokens?: number | null;
+  cachedInputTokens?: number | null;
+  reasoningEffort?: string | null;
 }
 
 export interface QuestionResult {
@@ -723,13 +727,20 @@ export function compareReports(previous: unknown, next: RunReport): Comparison {
 /** The server's `modelTiming`, or null: a non-negative whole millisecond count, and each token count a non-negative whole number or null. */
 export function modelTimingOf(value: unknown): ModelTiming | null {
   if (!value || typeof value !== "object") return null;
-  const { modelMs, inputTokens, outputTokens } = value as Record<string, unknown>;
+  const { modelMs, inputTokens, outputTokens, reasoningTokens, cachedInputTokens, reasoningEffort } = value as Record<string, unknown>;
   const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
   const count = (n: unknown): number | null | undefined => (n === null ? null : whole(n) ? n : undefined);
   const input = count(inputTokens);
   const output = count(outputTokens);
   return whole(modelMs) && input !== undefined && output !== undefined
-    ? { modelMs, inputTokens: input, outputTokens: output }
+    ? {
+        modelMs,
+        inputTokens: input,
+        outputTokens: output,
+        ...(count(reasoningTokens) === undefined ? {} : { reasoningTokens: count(reasoningTokens) }),
+        ...(count(cachedInputTokens) === undefined ? {} : { cachedInputTokens: count(cachedInputTokens) }),
+        ...(reasoningEffort === null || typeof reasoningEffort === "string" ? { reasoningEffort } : {})
+      }
     : null;
 }
 
