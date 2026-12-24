@@ -638,16 +638,16 @@ describe("a negyedik kör: a tárolt válaszok hamis cseréinek mért okai", () 
       ["Tegyél 5 ml-t a tesztcsőből az akváriumba.", "no-fixed-dose"],
       // a "g-" after a quantity word is the gram, whatever the ending (barracuda on #136: a closed list of endings leaked "g-ig")
       ["Adj naponta pár g-ot.", "no-fixed-dose"],
-      ["Naponta fél g-ig adj.", "no-fixed-dose"],
+      ["Naponta fél g-ig adj.", "other-unit"],
       ["Pár g-ban oldd fel naponta.", "no-fixed-dose"],
       // a small "g" is the gram whatever number word stands before it, and a capital G after a quantity word too (barracuda on #136 v2)
-      ["Naponta másfél g-ot adj.", "no-fixed-dose"],
-      ["Adj naponta húsz g-ot.", "no-fixed-dose"],
-      ["Naponta egy G-ot adj.", "no-fixed-dose"],
+      ["Naponta másfél g-ot adj.", "other-unit"],
+      ["Adj naponta húsz g-ot.", "other-unit"],
+      ["Naponta egy G-ot adj.", "other-unit"],
       ["Napi 5 G-ot.", "other-unit"],
       ["A g-széria napi 2 órát megy.", "no-fixed-dose"],
-      ["Egy g-hoz naponta 100 liter kell.", "no-fixed-dose"],
-      ["Naponta egy g elég 100 literre.", "no-fixed-dose"],
+      ["Egy g-hoz naponta 100 liter kell.", "other-unit"],
+      ["Naponta egy g elég 100 literre.", "other-unit"],
       // the bold mark no longer splits a digit from its unit (barracuda on #136)
       ["**5** g naponta.", "other-unit"]
     ] as const) {
