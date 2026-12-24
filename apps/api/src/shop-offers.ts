@@ -101,12 +101,17 @@ export function withShopOffers(outcome: ProductSearchOutcome, offers: ShopOffer[
   return { ok: true, result: { ...result, ...matched, hits } };
 }
 
-/** The outcome of a shop's search, priced by the shop. Nothing found is nothing asked. */
-export async function pricedByTheShop(outcome: ProductSearchOutcome, source: ShopOfferSource | null, fetchImpl?: typeof fetch): Promise<ProductSearchOutcome> {
-  if (!outcome.ok) return outcome;
+/** The outcome of a shop's search, priced by the shop; `answered` false: it was asked and did not say. Nothing found is nothing asked. */
+export async function pricedByTheShop(
+  outcome: ProductSearchOutcome,
+  source: ShopOfferSource | null,
+  fetchImpl?: typeof fetch
+): Promise<{ outcome: ProductSearchOutcome; answered: boolean }> {
+  if (!outcome.ok || source === null) return { outcome, answered: true };
   const skus = [...new Set(asList(asObject(outcome.result).hits).flatMap(skusOf))];
-  if (skus.length === 0) return outcome;
-  return withShopOffers(outcome, source && (await fetchShopOffers(source, skus, fetchImpl)));
+  if (skus.length === 0) return { outcome, answered: true };
+  const offers = await fetchShopOffers(source, skus, fetchImpl);
+  return { outcome: withShopOffers(outcome, offers), answered: offers !== null };
 }
 
 const forints = (amount: number) => `${String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} Ft`;

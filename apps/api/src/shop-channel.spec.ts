@@ -6,6 +6,7 @@ import { pino } from "pino";
 
 import { assertAccessTokenConfig, callerFor } from "./access-tokens.js";
 import { buildApp, type AppDependencies, type AppLogger, type ConversationStore } from "./app.js";
+import { searchProductsForTurn } from "./product-search-earlier.js";
 import { redactSecrets } from "./redact.js";
 import {
   assertShopConfig,
@@ -15,6 +16,7 @@ import {
   shopEarlierQuestions,
   shopInstructions,
   shopOfferSource,
+  shopSearch,
   shopSearchConfig
 } from "./shop-channel.js";
 import { IN_SHOP } from "./shop-offers.js";
@@ -193,6 +195,49 @@ describe("the shop's own price and availability", () => {
     assert.match(instructions, /"name": "1000 ml",\s+"price": \{\s+"gross": 19000/);
     assert.doesNotMatch(instructions, /"price": null|"sku": "C"/);
     assert.equal(instructions.split('"gross":').length - 1, 2);
+  });
+
+  describe("a dose for a follow-up, and a pack the shop does not show (barracuda on #186)", () => {
+    const pack = (ml: number, value: string) => ({
+      ...AMIN,
+      name: `Fauna Marin AMIN ${ml}ml - aminosav, koralltáp`,
+      sku: `AMIN${ml}`,
+      variants: [{ sku: `AMIN${ml}`, name: null }],
+      knowledge: [
+        { field: "dosing", value, source: "MANUFACTURER_PAGE" },
+        { field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }
+      ]
+    });
+    const HISTORY = [{ role: "user", content: "Mennyi a Fauna Marin AMIN 250ml?" }, { role: "assistant", content: "16 300 Ft." }];
+    const only250 = (skus: string[]) => Response.json({ offers: skus.filter((sku) => sku === "AMIN250").map((sku) => ({ sku, variant: "", priceHuf: 16300, availability: "orderable" })) });
+    const followUp = async (other: string) => {
+      const packs = [pack(250, "0.5 ml/100 L/day"), pack(1000, other)];
+      const named = (query: string) => (/250/.test(query) ? packs.slice(0, 1) : /amin/i.test(query) ? packs : []);
+      const search = (async ({ query }: { query: string }) => ({ ok: true, result: { hits: named(query), totalMatched: named(query).length } })) as unknown as Parameters<typeof shopSearch>[1];
+      globalThis.fetch = (async (_: unknown, init: RequestInit) => only250(JSON.parse(String(init.body)).skus)) as typeof fetch;
+      return searchProductsForTurn("És hogyan adagoljam?", [HISTORY[0]!.content], shopSearch("shop-stage", search, { baseUrl: "https://the-shop.test", token: SHOP }));
+    };
+    it("the hidden pack says another dose: there is none", async () => {
+      const turn = await followUp("5 ml/100 L/day");
+      assert.equal(turn.dose, undefined);
+      assert.equal(JSON.stringify(turn.outcome).includes("AMIN1000"), false);
+    });
+    it("the hidden pack says the same: it goes out", async () => {
+      const turn = await followUp("0.5 ml/100 L/day");
+      assert.equal(turn.dose?.value, "0.5 ml/100 L/day");
+      assert.equal(JSON.stringify(turn.outcome).includes("AMIN1000"), false);
+    });
+  });
+
+  it("a shop that did not answer is not asked again for the same question, one that did is", async () => {
+    const search = (async () => ({ ok: true, result: { hits: [AMIN], totalMatched: 1 } })) as unknown as Parameters<typeof shopSearch>[1];
+    for (const [status, times] of [[500, 1], [200, 3]] as const) {
+      let asked = 0;
+      globalThis.fetch = (async () => (asked++, Response.json({ offers: [] }, { status }))) as unknown as typeof fetch;
+      const ofOneQuestion = shopSearch("shop-stage", search, { baseUrl: "https://the-shop.test", token: SHOP });
+      for (const query of ["a", "b", "c"]) await ofOneQuestion({ query });
+      assert.equal(asked, times);
+    }
   });
 
   it("the open page's price and mark are told with its name", async () => {
@@ -504,6 +549,19 @@ describe("the products an answer is about", () => {
     assert.deepEqual(of([balls], answer), []);
     assert.deepEqual(of([amin, balls], "A Fauna Marin Bacto Reef Balls ára 17 000 Ft."), [balls]);
     assert.deepEqual(of([amin, "Fauna Marin AMIN 1000ml - aminosav"], answer), [amin]);
+  });
+  it("another model or colour than the one the answer says has no card", () => {
+    const xr15 = "Ecotech Marine Radion XR15 G6 PRO 95W";
+    assert.deepEqual(of([xr15], "A Radion XR30 G6 ára 300 000 Ft."), []);
+    assert.deepEqual(of([xr15], "A Radion XR15 ára 200 000 Ft."), [xr15]);
+    assert.deepEqual(of([xr15], "A Radion lámpa ára 200 000 Ft."), [xr15]);
+    const cubes = ["Neptunian Cube - fehér", "Neptunian Cube - fekete"];
+    assert.deepEqual(of(cubes, "A Neptunian Cube - fekete ára 9 000 Ft."), [cubes[1]]);
+    assert.deepEqual(of(cubes, "A Neptunian Cube fehér és fekete színben van."), [cubes[0]]);
+    const dosers = ["Aqua Medic ReefDoser EVO - 1 csatornás", "Aqua Medic ReefDoser EVO 3 - 3 csatornás"];
+    assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 ára 90 000 Ft."), [dosers[1]]);
+    assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 drágább, mint az Aqua Medic ReefDoser EVO ."), dosers);
+    assert.deepEqual(of(cubes, "A Neptunian Cube két színben van."), cubes);
   });
   it("those it names, else those the customer named, else the only one, else none", () => {
     const two = ["Reef Salt 22kg - só", "Reef Salt+ 22kg - só"];

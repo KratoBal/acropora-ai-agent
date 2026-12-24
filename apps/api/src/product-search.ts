@@ -78,6 +78,8 @@ export type ProductSearchOutcome =
   | { ok: false; error: ProductSearchErrorCode; detail: string };
 
 export interface ProductSearchOptions {
+  /** A comparison over all packs of a product, never shown to anyone: in a shop's chat the ones the shop does not show count too (`shopSearch`). */
+  everyPack?: boolean;
   environment?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;

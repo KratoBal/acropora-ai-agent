@@ -180,7 +180,8 @@ const isWholeList = (result: unknown): boolean => {
  *
  * THE OTHER PACKS ARE SEARCHED FOR, by the name without its size: "AMIN 1000ml" finds the 1000 ml one alone, so the first version, tested with all three in one list, released
  * nothing in nine of nine answers (2026-12-24, 57bbc0cc). A pack with another dose has to be seen, so there is no dose when that search does not run, when its list is cut (the OS
- * gives ten, and says in `totalMatched` how many there are), and when the asked pack itself is not on it (barracuda on #175).
+ * gives ten, and says in `totalMatched` how many there are), and when the asked pack itself is not on it (barracuda on #175). In a shop's chat the packs the shop does not
+ * show are on it too: one of them with another dose takes the dose away as well (`everyPack`, barracuda on #186).
  */
 async function doseOfOneProduct(
   found: ProductSearchOutcome,
@@ -192,7 +193,7 @@ async function doseOfOneProduct(
   if (!found.ok || !asksADose(message)) return undefined;
   const names = productMeant(question, hitNames(found));
   if (names === null || ![...since, message].every((asked) => names.every((name) => asksOnlyAbout(asked, [name])))) return undefined;
-  const packs = await search({ query: lineName(names[0]!) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
+  const packs = await search({ query: lineName(names[0]!) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS, everyPack: true });
   if (!packs.ok || !isWholeList(packs.result) || !names.every((name) => hitNames(packs).includes(name))) return undefined;
   const hits = [found, packs].flatMap(({ result }) => (result as { hits?: { name?: unknown; brand?: unknown; knowledge?: unknown }[] }).hits ?? []);
   const isMeant = (hit: { name?: unknown }) => names.includes(String(hit?.name ?? ""));

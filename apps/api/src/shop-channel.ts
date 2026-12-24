@@ -132,11 +132,20 @@ export function forCustomers(outcome: ProductSearchOutcome): ProductSearchOutcom
   };
 }
 
-/** The catalogue search of one shop: its own OS, the question in the body and never in an address, the products as a customer may see them, at the shop's prices. */
-export const shopSearch =
-  (caller: string, search: typeof searchProducts, offers: ShopOfferSource | null): typeof searchProducts =>
-  async (input, options: ProductSearchOptions = {}) =>
-    pricedByTheShop(forCustomers(await search(input, { ...options, config: shopSearchConfig(caller), inBody: true })), offers);
+/**
+ * The catalogue search of one shop, FOR ONE QUESTION: its own OS, the question in the body and never in an address, the products as a customer may see them, at the shop's prices.
+ * A shop that did not answer is not asked again for the same question: a follow-up searches three times, and the customer would wait six seconds for nothing (barracuda on #186).
+ */
+export const shopSearch = (caller: string, search: typeof searchProducts, source: ShopOfferSource | null): typeof searchProducts => {
+  let asks = source;
+  return async (input, options: ProductSearchOptions = {}) => {
+    const found = forCustomers(await search(input, { ...options, config: shopSearchConfig(caller), inBody: true }));
+    if (options.everyPack) return found;
+    const { outcome, answered } = await pricedByTheShop(found, asks);
+    if (!answered) asks = null;
+    return outcome;
+  };
+};
 
 export interface ShopTurn {
   role: "user" | "assistant";
@@ -339,6 +348,13 @@ const shortName = (name: string): string => {
   return plain(parts.slice(0, says < 0 ? parts.length : says + 1).join(" "));
 };
 
+/** "Radion XR30" in an answer is not the "Radion XR15" that was found: the same letters with another number. */
+const saysAnotherModel = (text: string, name: string): boolean => {
+  const models = (from: string) => [...from.matchAll(/(?<![a-z0-9])([a-z]+)(\d+)(?![a-z0-9])/g)];
+  const own = models(plain(name));
+  return models(text).some(([, letters, number]) => own.some((model) => model[1] === letters) && !own.some((model) => model[1] === letters && model[2] === number));
+};
+
 /**
  * THE PRODUCTS THE ANSWER IS ABOUT, so that the shop can show its own card with its own price: those whose name the answer says, else those the customer named, else the only
  * one found, when the answer says a word of its name or the customer has its page open. Three at most, and none rather than a guess: from a wrong card they buy the wrong thing.
@@ -352,8 +368,18 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
     const variants = Array.isArray(hit.variants) ? hit.variants.map((variant) => asObject(variant)?.sku) : [];
     return [{ name: hit.name, skus: [...new Set([hit.sku, ...variants].filter((sku): sku is string => typeof sku === "string" && sku !== ""))] }];
   });
-  const said = products.filter(({ name }) => ` ${plain(answer)} `.includes(` ${shortName(name)} `));
+  const text = ` ${plain(answer)} `;
+  const says = (words: string) => text.includes(` ${words} `);
+  const shortNames = products.map(({ name }) => shortName(name));
+  // "ReefDoser EVO" is not said by "ReefDoser EVO 3", unless it stands somewhere by itself too
+  const byName = products.filter((_, index) => {
+    const own = shortNames[index]!;
+    const longer = shortNames.filter((other) => other !== own && ` ${other} `.includes(` ${own} `));
+    return longer.reduce((rest, other) => rest.replaceAll(` ${other} `, " | "), text).includes(` ${own} `);
+  });
+  // "Neptunian Cube - fehér" and "- fekete" have one short name: the one told in full is meant (barracuda on #186)
+  const said = byName.filter(({ name }) => says(plain(name)) || !byName.some((other) => shortName(other.name) === shortName(name) && says(plain(other.name))));
   const named = products.filter(({ name }) => asked?.includes(name));
-  const only = products.length === 1 ? products.filter(({ name }) => saysAnyOf(answer, [name]) || name === viewing) : [];
+  const only = products.length === 1 ? products.filter(({ name }) => (saysAnyOf(answer, [name]) && !saysAnotherModel(text, name)) || name === viewing) : [];
   return [said, named, only].find((found) => found.length > 0 && found.length <= 3) ?? [];
 }
