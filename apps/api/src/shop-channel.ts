@@ -4,6 +4,7 @@ import type { ConversationStore } from "./app.js";
 import { isSameProduct, lineName } from "./product-pack.js";
 import { saysAnyOf, wordsButTheMakers } from "./product-name-words.js";
 import { pricedByTheShop, readOffer, saidOnThePage, type ShopOffer, type ShopOfferSource } from "./shop-offers.js";
+import { HITS_TO_CHOOSE_FROM, varied } from "./shop-variety.js";
 import { whatItNames, type TurnSearch } from "./product-search-earlier.js";
 
 /**
@@ -137,14 +138,17 @@ export function forCustomers(outcome: ProductSearchOutcome): ProductSearchOutcom
  * The catalogue search of one shop, FOR ONE QUESTION: its own OS, the question in the body and never in an address, the products as a customer may see them, at the shop's prices.
  * A shop that did not answer is not asked again for the same question: a follow-up searches three times, and the customer would wait six seconds for nothing (barracuda on #186).
  */
-export const shopSearch = (caller: string, search: typeof searchProducts, source: ShopOfferSource | null): typeof searchProducts => {
+export const shopSearch = (caller: string, search: typeof searchProducts, source: ShopOfferSource | null, recommendFor: string | null = null): typeof searchProducts => {
   let asks = source;
   return async (input, options: ProductSearchOptions = {}) => {
-    const found = forCustomers(await search(input, { ...options, config: shopSearchConfig(caller), inBody: true }));
+    // only the question itself: a search by a product's name, for its other packs, wants every pack
+    const chooses = recommendFor !== null && input.query === recommendFor && !options.everyPack;
+    const wide = chooses ? { ...input, limit: HITS_TO_CHOOSE_FROM } : input;
+    const found = forCustomers(await search(wide, { ...options, config: shopSearchConfig(caller), inBody: true }));
     if (options.everyPack) return found;
     const { outcome, answered } = await pricedByTheShop(found, asks);
     if (!answered) asks = null;
-    return outcome;
+    return chooses ? varied(outcome, input.query) : outcome;
   };
 };
 
@@ -305,9 +309,11 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "    lapján látszik.",
     "- Ha a terméknél nincs `price`, de a `variants` soraiban van, akkor változatonként más az ára:",
     "  változatonként mondd, háromnál többnél a legkisebbet és a legnagyobbat.",
-    "- AJÁNLÁS. Ha terméket kér ajánlani, és az adatblokkban van a kérésére illő találat, nevezz meg",
-    "  belőle kettőt vagy hármat (ha csak egy illik, egyet), a teljes nevével és az árával, mindegyiknél",
-    "  fél mondatban, mire való. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
+    "- AJÁNLÁS. Ha terméket kér ajánlani, nevezz meg az adatblokk kérésére illő találataiból HÁRMAT, három",
+    "  különböző márkától, ha van annyi illő; ha nincs, annyit, amennyi illik. Elöl azok állnak, amelyek a",
+    "  kérésére a legjobban illenek: olyat ne hagyj ki szó nélkül, amelyiknek a neve is azt mondja, amit kér.",
+    "  Mindegyiket a teljes nevével és az árával mondd, és fél mondatban, mire való vagy miben más. Ha egy",
+    "  másikat kér, azt, amelyikről eddig szó volt, ne ajánld. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
     '  termékeiből ajánlj, és olyat ne, amelyik "most nem rendelhető".',
     "- MÉRETFÜGGŐ TERMÉKNÉL (lehabzó, lámpa, szűrő, szivattyú, áramoltató, fűtő, hűtő és hasonló) csak",
     "  olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való,",

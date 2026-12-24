@@ -261,6 +261,20 @@ describe("the shop's own price and availability", () => {
     assert.match(shopInstructions({ history: [] }), /a termék lapja nem jelöl árcsökkentést/);
   });
 
+  it("a recommendation is chosen from thirty hits: what can be ordered, one pack of each (Balázs, 2026-12-24)", async () => {
+    const hit = (name: string, sku: string) => ({ ...AMIN, name, sku, brand: name.split(" ")[0]!, variants: [{ sku, name: null }], knowledge: [] });
+    const all = [hit("Aquaforest AF Amino Mix 10ml", "A10"), hit("Aquaforest AF Amino Mix 50ml", "A50"), hit("Nincs Amino 100ml", "N"), hit("Korallen-zucht Amino Acid 100ml", "K")];
+    const seen = async (message: string) => {
+      offers = (skus) => Response.json({ offers: skus.map((sku) => ({ sku, variant: "", priceHuf: 5000, previousPriceHuf: null, availability: sku === "N" ? "unavailable" : "orderable" })) });
+      assert.equal((await chat({ message, history: [] }, { "x-client-key": "variety" }, all)).statusCode, 200);
+      const { limit } = JSON.parse(String(calls[0]!.init.body)) as { limit?: string };
+      return [limit, all.filter(({ name }) => asked[0]!.instructions.includes(`"name": "${name}"`)).map(({ sku }) => sku).join(" ")];
+    };
+    assert.deepEqual(await seen("Ajánlj egy másik aminosav tápot korallokhoz."), ["30", "A10 K"]);
+    // a question about the product itself sees every pack, as before
+    assert.deepEqual(await seen("Mennyibe kerül az Aquaforest AF Amino Mix?"), [undefined, "A10 A50 N K"]);
+  });
+
   it("one variant on sale: each has its own line, though the prices now are the same", async () => {
     offers = () => Response.json({ offers: [{ sku: "A", variant: "fehér", priceHuf: 9000, previousPriceHuf: 12000, availability: "orderable" }, { sku: "B", variant: "fekete", priceHuf: 9000, previousPriceHuf: null, availability: "orderable" }] });
     await chat({ message: "Mennyibe kerül a Fauna Marin AMIN 1000ml?", history: [] }, { "x-client-key": "sale" }, [{ ...AMIN, sku: "A", variants: ["A", "B"].map((sku) => ({ sku, name: null })) }]);
@@ -634,7 +648,7 @@ describe("what a shop may send", () => {
   });
   it("a recommendation names products, and one that depends on the size of the tank only by our data (acrobot 80962)", () => {
     const text = shopInstructions({ history: [] }).replace(/\s+/g, " ");
-    assert.match(text, /nevezz meg belőle kettőt vagy hármat .* Csak utána kérdezz vissza/);
+    assert.match(text, /nevezz meg az adatblokk kérésére illő találataiból HÁRMAT, három különböző márkától, ha van annyi illő; .* azt, amelyikről eddig szó volt, ne ajánld\. Csak utána kérdezz vissza/);
     assert.match(text, /csak olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való/);
     assert.match(text, /A termék nevében álló szám nem ilyen adat/);
     assert.match(text, /a termék lapján vagy a kollégáinknál lehet megnézni/);

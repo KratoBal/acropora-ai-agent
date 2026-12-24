@@ -130,16 +130,37 @@ export function whatItNames(question: string): "product" | "pack" | "nothing" {
 }
 
 /**
+ * Do they want something chosen for them: "Ajánlj egy másik aminosav tápot", "Milyen lehabzó jó 200 literhez?", "Van valami hasonló?". NOT when the packs are the question ("Melyik
+ * jobb, a 250 vagy az 500 ml-es?", "Milyen kiszerelésben van?", "Milyen áron van?") or the dose: then every pack counts.
+ */
+export function wantsARecommendation(question: string): boolean {
+  const plain = plainOf(question);
+  return (
+    /(?<![a-z])(?:ajanl|javasol|milyen|melyik|mit (?:vegy|valassz|hasznalj)|masik|masikat|hasonlo|helyett|recommend|suggest)/.test(plain) &&
+    !/(?<![a-z])(?:kiszerel|meret|csomagol|nagyobb|kisebb|mennyi|kerul|ar(?:a|at|on|ban|ak|u)?(?![a-z]))/.test(plain) &&
+    sizesOf(plain).size === 0 &&
+    !mayAskADose(question)
+  );
+}
+
+/**
  * IN A FOLLOW-UP, A WORD OF THE QUESTION HAS TO STAND IN A FOUND NAME (acrobot 80346). The list of question words will always miss one, and the search reads the
  * descriptions too: "gyakran" stands in 64 of them, "kell" in 298, in no name. NOT FOR A FIRST QUESTION: 13 of 95 usual words for a kind of product ("fehérjelehabzó",
  * "homok", "szelep") stand only in descriptions as well (UNAS export of 2026-11-14, 1919 products), and there nothing else could be meant. A small number alone names
  * nothing ("És 3 naponta elég?"; barracuda on #167).
  */
+// "habot" and "hab", "koralltáp" and "koralltápok"; a number is itself or nothing
+const alike = (one: string, other: string): boolean => one === other || (/^[a-z]{3,}$/.test(one) && other.startsWith(one) && other.length - one.length <= 4);
 function isNamedIn(question: string, names: readonly string[]): boolean {
   const asked = wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word) && !/^\d{1,2}$/.test(word));
-  // "habot" and "hab", "koralltáp" and "koralltápok"; a number is itself or nothing
-  const alike = (one: string, other: string) => one === other || (/^[a-z]{3,}$/.test(one) && other.startsWith(one) && other.length - one.length <= 4);
   return names.some((name) => wordsOf(name).some((own) => asked.some((word) => alike(word, own) || alike(own, word))));
+}
+
+/** How many words of the question stand in the name: "tengeri sót" has two in "Aquaforest Sea Salt - Tengeri só 22kg". */
+export function askedWordsIn(question: string, name: string): number {
+  const asked = [...new Set(wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word) && !/^\d+$/.test(word)))];
+  const own = wordsOf(name);
+  return asked.filter((word) => own.some((one) => alike(word, one) || alike(one, word) || (one.length === 2 && word === `${one}t`))).length;
 }
 
 const hitNames = (outcome: ProductSearchOutcome): string[] => {
