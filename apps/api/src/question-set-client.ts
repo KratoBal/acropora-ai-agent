@@ -15,6 +15,8 @@ export const QUESTION_SET_CLIENT_KEY = "question-set-run";
  * (the OS sends `os-user:<id>`, built by the OS server from the session user, so an OS request never gets the field even
  * with the switch on); on every other instance (a later separate production AI, a developer machine) it stays closed by
  * default, and does not hang on a key name. Read per call; /health says whether it is on.
+ *
+ * `clientKey` IS THE HEADER AS SENT, not the owner key: that one carries the caller's name in front since B43 ("stage-runner/question-set-run").
  */
 export const DOSE_GUARD_DEBUG_ENV = "AI_DOSE_GUARD_DEBUG";
 
