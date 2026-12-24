@@ -255,7 +255,9 @@ describe("the search of a question that names no product", () => {
       const out = (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn)).ok;
       for (const text of [
         DOSE, "A Fauna Marin AMIN adagja naponta 0,5 ml 100 literre.", "Az AMIN-ból naponta 0,5 ml kell 100 literre.", "A Fauna Marin AMIN 1000ml adagolása: 0,5 ml / 100 liter / nap.",
-        "Az Amin adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja:\n- naponta 0,5 ml 100 literre", "A Fauna Marin AMIN jó választás. A gyártó szerint naponta 0,5 ml 100 literre.", "**Fauna Marin AMIN**\n- Adagolás: naponta 0,5 ml 100 literre", "Szia! Az AMIN adagja naponta 0,5 ml 100 L vízre.",
+        "Az Amin adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja:\n- naponta 0,5 ml 100 literre", "A Fauna Marin AMIN jó választás. A gyártó szerint naponta 0,5 ml 100 literre.",
+        "Az AMIN jó választás. Az adagja naponta 0,5 ml 100 literre.", "Az AMIN jó választás. A Fauna Marin ajánlása: naponta 0,5 ml 100 literre.", "Az AMIN jó választás. Naponta 0,5 ml kell 100 literre.",
+        "**AMIN**\n- Mennyiség: naponta 0,5 ml 100 literre", "**Fauna Marin AMIN**\n- Adagolás: naponta 0,5 ml 100 literre", "Szia! Az AMIN adagja naponta 0,5 ml 100 L vízre.",
         "Az Aquaforest Energy adagját nem tudom. Az AMIN adagja naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), true, text);
@@ -265,6 +267,9 @@ describe("the search of a question that names no product", () => {
         // without the product's own name, or with another one in small letters (barracuda on #170)
         "Naponta 0,5 ml 100 literre.", "A gyártó (Fauna Marin) ajánlása: naponta 0,5 ml 100 literre.", "Az aquaforest energy adagja naponta 0,5 ml 100 literre.", "A magnézium adagja naponta 0,5 ml 100 literre.",
         "A ballingból naponta 0,5 ml 100 literre.", "**Aquaforest Energy**\nSPS koralltáp.\nAdagolás: naponta 0,5 ml 100 literre.", "Az AMIN jó. Az energy is jó. Az adagja naponta 0,5 ml 100 literre.", "Az AMIN és az Aquaforest Energy is jó. Az adagja naponta 0,5 ml 100 literre.",
+        // a subject of its own, in small letters, after a sentence about the asked one (barracuda, 80519)
+        "Az AMIN jó választás. Az energy adagja naponta 0,5 ml 100 literre.", "Az AMIN jó választás. A magnézium adagja naponta 0,5 ml 100 literre.", "Az AMIN mellé a magnézium is kell. Abból naponta 0,5 ml 100 literre.",
+        "Az AMIN jó választás. A koralltáp adagja naponta 0,5 ml 100 literre.",
         "A kalkwasser adagja naponta 0,5 ml 100 literre.", "A másik adagja naponta 0,5 ml 100 literre.", "Mindkettőből naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), false, text);

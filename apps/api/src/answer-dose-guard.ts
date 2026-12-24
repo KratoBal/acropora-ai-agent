@@ -1,4 +1,4 @@
-import { namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
+import { hasNoSubjectOfItsOwn, namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -276,11 +276,12 @@ const PACK = "(?:kis |nagy |teljes |egesz )?(?:uveg|flakon|flaska|palack|tubus|d
 const PART_OF_A_PACK = new RegExp(`\\b(?:fel|negyed|harmad|haromnegyed|ketharmad|masfel|1/[2-4])[ -]?${PACK}\\b|\\b(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla) (?:fel|negyed|harmad|haromnegyed|ketharmad)(?:et|at)\\b`);
 const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:kozott|koze|mogott|moge|mellett|elott)\\b)`);
 const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
+const INTO_THE_WATER = /\b(?:akvariumba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
   (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
-    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same
-    (DOSING_VERB.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
+    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same, and so does "Két flakon kell az akváriumba, és két hétig tart"
+    (DOSING_VERB.test(s) || INTO_THE_WATER.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -648,10 +649,10 @@ export function guardAnswerDoses(
           f.volume === num(volumes[0]![1]!) &&
           f.period === periods[0]
       );
-    // the earlier product's dose: it has to be named in the sentence or in the one that leads to it, and nobody else may be
+    // the earlier product's dose: it has to be named in the sentence, or in the one that leads to it when this one has no subject of its own, and nobody else may be
     if (matches && onlyFor !== null) {
       const lead = all[index - 1] ?? "";
-      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) ? [raw, lead] : [];
+      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) && hasNoSubjectOfItsOwn(raw, onlyFor) ? [raw, lead] : [];
       if (about.length === 0 || !about.every((text) => speaksOnlyOf(text, onlyFor)))
         return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     }
