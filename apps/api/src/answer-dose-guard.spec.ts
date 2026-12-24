@@ -329,7 +329,7 @@ describe("a chat útja: a válasz-őr be van kötve", () => {
       const kept = "Az adagolása: 0,5 ml / 100 liter / nap.";
       // how many were left out is told to the question-set runner only
       for (const [key, told] of [["question-set-run", 1], ["stage-test-client", undefined]] as const) {
-        const { body, saved: stored } = await run(`${kept} Ezt az adagot naponta add.`, key);
+        const { body, saved: stored } = await run(`${kept} Ezt a napi adagot a gyártó oldala alapján mondom.`, key);
         assert.deepEqual([body.answer, body.doseGuard, stored, (body as { doseTalkLeftOut?: number }).doseTalkLeftOut], [kept, null, [kept], told], key);
       }
     } finally {
@@ -957,7 +957,11 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
   for (const rest of [
     "amit 10 korallhoz használják", "amit húsz korallhoz használják", "amit egy akváriumhoz használják", "másfél köbméterhez használják", "egyben a korallokhoz használják",
     "a korallokhoz használják, egyben", "a korallokhoz használják, teljes egészében", "a korallokhoz használják, egy alkalomra", "a korallokhoz használják fel", "bőven a korallokhoz használják",
-    "medencébe öntve a korallokhoz használják", "esténként a korallokhoz használják", "a korallokhoz használják, naponta", "a korallokhoz használják, 100 literre", "a korallokhoz használjatok"
+    "medencébe öntve a korallokhoz használják", "esténként a korallokhoz használják", "a korallokhoz használják, naponta", "a korallokhoz használják, 100 literre", "a korallokhoz használjatok",
+    // after the verb (barracuda on #168)
+    ...["húsz korallra", "tizenöt korallra", "másfél köbméterre", "10 korallra", "egy adagként", "kis tankhoz", "nagy tankhoz a duplája kell", "de nagy tankhoz a dupláját",
+      "havonként", "havi mennyiségként", "havi rendszerességgel", "omega-3 zsírsavakkal, 3 naponként", "bőséges adaggal"].map((after) => `a korallokhoz használják, ${after}`),
+    "a korallokhoz használják (ennyit)"
   ])
     it(`but this is: ${rest}`, () => stops(`${E}, ${rest}.`, energy));
 
@@ -972,6 +976,7 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
   it("a sentence about the confirmed dose is left out, and the dose stays", () => {
     for (const talk of [
       "Ezt az adagot a gyártó adatai alapján mondom, fix napi dózisként, nem kell hozzá külön mérés.",
+      "Ez a gyártó adatlapja szerint a napi adag.",
       "Ha szeretnél, megírhatod, mekkora a rendszered nettó víztérfogata, és segítek kiszámolni, ez hány ml napi adagot jelent."
     ]) {
       stops(`${DOSE} ${talk}`, amin);
@@ -983,11 +988,17 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     }
   });
   it("and nothing else is saved by it", () => {
-    const talk = "Ezt az adagot naponta add.";
+    const talk = "Ezt az adagot a gyártó adatai alapján mondom, fix napi dózisként.";
     for (const [text, outcome] of [
       // an amount, in digits or in words, beside the right dose
-      [`${DOSE} Kezdőknek naponta 2 ml is elég.`, amin], [`${DOSE} Naponta egy cseppel többet adj.`, amin], [`${DOSE} Naponta fél adagot adj.`, amin],
-      [`${DOSE} Ezt az adagot napi háromszorosára emelheted.`, amin], [`${DOSE} Naponta dupla adagot adj.`, amin],
+      ...["Kezdőknek naponta 2 ml is elég.", "Naponta egy cseppel többet adj.", "Naponta fél adagot adj.", "Ezt az adagot napi háromszorosára emelheted.", "Naponta dupla adagot adj.",
+        "Naponta tizenöt cseppet adj.", "Az Energyből naponta száz cseppet adj.", "Az Energyből naponta néhány cseppet adj.", "Kezdőknek a napi adagot kétszer add.",
+        // a warning or a condition: without it the dose would be told alone (barracuda on #168)
+        "Ne lépd túl a napi adagot.", "Ha magas a nitrát, a napi adagot hagyd ki.", "Garnélás akváriumban a napi adagot tilos beadni.", "Kezdetben a napi adagnál kevesebb cseppel indulj.",
+        "Ezt a napi adagot csak akkor add, ha van a rendszerben korall.", "Ezt a napi adagot nem a gyártó adja.", "Ezt az adagot naponta add.",
+        "Ha magas a nitrát, a napi adagot ne add, segítek kiszámolni.", "Ezt a napi adagot adom.", "Ez mennyi napi adagot jelent.",
+        "Ezt az adagot a gyártó adatai alapján mondom, fix napi dózisként, de az akváriumod reakcióját mindig érdemes figyelni, és ennek alapján óvatosan finomhangolni."
+      ].map((said) => [`${DOSE} ${said}`, amin] as const),
       // no confirmed dose in what remains
       [`Koralltáp. ${talk}`, amin], [`${DOSE} ${talk}`, energy], [`${DOSE.replace("0,5", "5")} ${talk}`, amin],
       // more talk than three sentences: the answer is about the dose in some other way
@@ -1000,7 +1011,7 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     assert.deepEqual(withoutDoseTalk(fine, amin), { answer: fine, leftOut: 0, result: { ok: true, doseStatements: 1 } });
   });
 
-  it("two of the seven stay stopped: the sentence itself speaks of dosing, and no confirmed dose stands beside it", () => {
+  it("three of the eight stay stopped: the sentence itself speaks of dosing, and no confirmed dose stands beside it", () => {
     stops(`${E} SPS-ek színerősítésére, amit nagyon kis mennyiségben kell adagolni.`, energy);
     assert.equal(withoutDoseTalk("Ha le tudod írni, pontosan mi szerepel a flakonon (ml / 100 l / nap stb.), segítek.", amin).result.ok, false);
   });
@@ -1013,7 +1024,7 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     ])
       stops(text, energy);
     for (const text of [
-      "Az 500 ml-es flakon 10 000 literhez elegendő.", "A flakon tartalma 500 ml.",
+      "Az 500 ml-es flakon 10 000 literhez elegendő.", "A flakon tartalma 500 ml.", "A flakon 250 ml, adagolókupakkal.", "A 250 ml kiszerelés adagolóval érkezik.",
       "Ennek az Aquaforest Energy 50 ml kiszerelésnek az árát most nem látom a rendszerben."
     ])
       passes(text, { ok: true, result: { hits: [] } });
@@ -1024,12 +1035,19 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     for (const text of [
       "2. Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml).",
       "Vegyél annyi akváriumvizet, amennyit a használati utasítás előír (5 ml).",
-      "Mérj ki 5 ml vízmintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül."
+      "Mérj ki 5 ml vízmintát.", "Mérj ki 5 ml akváriumvíz mintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül.", "Add 5 drops to the sample."
     ])
       passes(text, none);
     for (const text of [
       "Vegyél 5 ml-t, és öntsd az akváriumba.", "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), és öntsd az akváriumba.",
       "Adj annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi mészvizet, amennyit az útmutató ír (pl. 200 ml).",
+      // the sample as the reason or the time, and an amount beside the sample's own (barracuda on #168)
+      ...["A vízminta alapján adj 5 ml-t.", "A vízminta alapján adagolj 5 ml AMIN-t.", "A vízminta szerint 10 ml AMIN kell.", "A vízminta eredménye alapján pótolj 20 ml-t.", "Vízmintavétel után adagolj 5 ml-t.",
+        "Vízmintavétel után adj 10 csepp Energyt.", "Akvárium vízmintavétel után önts be 50 ml-t.", "Az akváriumvízminta után tegyél be 5 ml-t.", "Ha a vízminta rendben van, adj 5 ml-t.",
+        "A minta alapján adj 5 ml-t.", "Mintavétel után adagolj 5 ml-t.", "Végy 5 ml vízmintát, majd adj 10 ml AMIN-t.", "After the sample add 5 ml."],
+      ...["és keverj el benne 10 ml AMIN-t", "és keverj hozzá 5 ml aminosavat", "majd 20 csepp Energy jöhet", "oldj fel benne 10 ml Balling-folyadékot, és locsold szét"].map((then) => `Vegyél annyi vizet, amennyit az útmutató ír, ${then}.`),
+      ...["és locsold a korallok fölé", "és öntsd vissza", "és töltsd az akváriumba", "és töltsd a refugiumba", "majd adj hozzá valamit"].map((then) => `Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), ${then}.`),
+      "Végy 5 ml AMIN-t és annyi vizet, amennyit az útmutató ír (pl. 5 ml).", "Adj 5 ml-t, és vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml).",
       "Annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi ásványvizet, amennyit az útmutató ír (pl. 5 ml).",
       "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), naponta.", "Adagolj annyi vizet, amennyit az útmutató ír (pl. 5 ml)."
     ])
