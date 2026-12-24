@@ -1,4 +1,4 @@
-import { namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
+import { hasNoSubjectOfItsOwn, namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -276,11 +276,12 @@ const PACK = "(?:kis |nagy |teljes |egesz )?(?:uveg|flakon|flaska|palack|tubus|d
 const PART_OF_A_PACK = new RegExp(`\\b(?:fel|negyed|harmad|haromnegyed|ketharmad|masfel|1/[2-4])[ -]?${PACK}\\b|\\b(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla) (?:fel|negyed|harmad|haromnegyed|ketharmad)(?:et|at)\\b`);
 const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:kozott|koze|mogott|moge|mellett|elott)\\b)`);
 const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
+const INTO_THE_WATER = /\b(?:akvarium(?:od)?ba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
   (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
-    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same
-    (DOSING_VERB.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
+    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same, and so does "Két flakon kell az akváriumba, és két hétig tart"
+    (DOSING_VERB.test(s) || INTO_THE_WATER.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -307,11 +308,19 @@ const LIST_MARKER = /^\s*(?:[-*\u2022]\s*)*\d{1,2}[.)]\s+(?=[a-z*_])/;
  * still counts.
  */
 const ABBREVIATION_POINT = /(?<![\p{L}])(?:pl|kb|stb|ill|v\u00f6|\u00fan|max|min|approx|ca|e\.g|i\.e)\.(?=\s)/giu;
-function sentences(text: string): string[] {
-  return text
+/** The mark inside a product's name ends no sentence: "Xepta NP-Out! nitrát", "Coral Wow! adagja", "Dr. Bassleer". Only a capitalised word of the name proper (before " - "), written
+ * as the name writes it, and only where a small letter or the name's own next word follows: "Használd az NP-Out! Naponta ..." is two sentences. */
+function keepNameMarks(text: string, names: readonly string[]): string {
+  for (const name of names)
+    for (const [, word, mark, next] of name.split(" - ")[0]!.matchAll(/(?<![\p{L}\d-])(\p{Lu}[\p{L}-]+)([.!])(?:\s+(\p{L}+))?/gu))
+      text = text.replace(new RegExp(`(?<![\\p{L}\\d-])${word}[${mark}](?=[*_]*[ \\t]+(?:\\p{Ll}${next === undefined ? "" : `|${next}(?!\\p{L})`}))`, "gu"), word! + (mark === "!" ? "\uFE57" : "\u2024"));
+  return text;
+}
+function sentences(text: string, names: readonly string[] = []): string[] {
+  return keepNameMarks(text, names)
     .replace(ABBREVIATION_POINT, (m) => m.slice(0, -1) + "\u2024")
     .split(/(?<!\d)[.!?;](?!\d)|\n/)
-    .map((s) => s.replace(/\u2024/g, "."))
+    .map((s) => s.replace(/\u2024/g, ".").replace(/\uFE57/g, "!"))
     .filter((s) => s.trim() !== "");
 }
 
@@ -355,7 +364,7 @@ const measuresTheSample = (s: string) => VESSEL.test(s) || ((INTO_SAMPLE.test(s)
 const TEST_KIT = /\b(?:teszt\w*|\w*teszt|test\w*|reagens\w*|reagent\w*|kemcso\w*|kuvett\w*|fiola\w*|refrakto\w*|foto\w*|checker|profi)\b/;
 const namesAHit = (raw: string, names: readonly string[]): boolean => names.some((name) => !TEST_KIT.test(fold(name)) && namesProduct(raw, name));
 const AQUARIUM_TARGET =
-  /\b(?:akvarium(?:ba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
+  /\b(?:akvarium(?:ba|odba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
 /**
  * THE TEST NAMES THE SAMPLE WITHOUT A VESSEL WORD TOO (acrobot 59046, the run of 2026-11-20 22:19 UTC): "Felveszel pontosan annyi vizet, amennyit a
  * teszt előír (pl. 5 vagy 10 ml)". The water TAKEN ("vizet", "akváriumvizet") with the test as the one that says how much ("a teszt előír / ír /
@@ -582,7 +591,7 @@ export function guardAnswerDoses(
   const onlyFor = onlyForOf(outcome);
   let statements = 0;
   let before = "";
-  const all = sentences(answer);
+  const all = sentences(answer, writtenNames);
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
   for (const [index, raw] of all.entries()) {
     const plain = plainOf(raw);
@@ -648,10 +657,13 @@ export function guardAnswerDoses(
           f.volume === num(volumes[0]![1]!) &&
           f.period === periods[0]
       );
-    // the earlier product's dose: it has to be named in the sentence or in the one that leads to it, and nobody else may be
+    // the earlier product's dose: it has to be named in the sentence, or in the one that leads to it when this one has no subject of its own, and nobody else may be
     if (matches && onlyFor !== null) {
-      const lead = all[index - 1] ?? "";
-      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) ? [raw, lead] : [];
+      // one bare heading may stand between ("Az AMIN ... . / A gyártó ajánlása szerint: / - 0,5 ml ..."), as the model writes it
+      const above = all[index - 1] ?? "";
+      const own = [raw, ...(/:[\s*_]*$/.test(above) && hasNoSubjectOfItsOwn(above, onlyFor) ? [above] : [])];
+      const lead = all[index - own.length] ?? "";
+      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) && hasNoSubjectOfItsOwn(raw, onlyFor) ? [...own, lead] : [];
       if (about.length === 0 || !about.every((text) => speaksOnlyOf(text, onlyFor)))
         return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     }

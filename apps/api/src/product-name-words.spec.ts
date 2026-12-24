@@ -23,6 +23,7 @@ describe("the words that name a product", () => {
     ["Az Amin adagja", AMIN, true], ["Az amint", AMIN, true], ["A Fauna Marin adagja", AMIN, false], ["Az aminosav adagja", AMIN, false],
     ["A reef adagja", "Aquaforest Reef Salt 5kg", false], ["A salt adagja", "Aquaforest Reef Salt 5kg", true],
     ["A Red M adagja", "Fauna Marin Red M 500ml - alga elleni szer", true], ["naponta 0,5 ml", "Fauna Marin Red M 500ml - alga elleni szer", false],
+    ["A Modern Reef adagja", "Modern Reef - Mag 500ml", false], ["A reef adagja", "Modern Reef - Mag 500ml", false], ["A mag adagja", "Modern Reef - Mag 500ml", true], ["A coral adagja", "Triton CO3 1000ml", false], ["A CO3 adagja", "Triton CO 1000ml", false], ["A Modern Reef Mag-ból", "Modern Reef - Mag 500ml", true],
     ["A Red X adagja", "Fauna Marin - Red X 500ml", true], ["A Fauna Marin adagja", "Fauna Marin - Red X 500ml", false]
   ] as const)
     it(`says ${name}: ${sentence}: ${says}`, () => assert.equal(saysAnyOf(sentence, [name]), says));

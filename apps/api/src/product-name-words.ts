@@ -26,11 +26,12 @@ const EVERYDAY = new Set(
 );
 /** What the steps of a test are about, in any compound: "akváriumvíz", "vízminta", "tengervízhez". */
 const WATER_AND_SAMPLE = /^(?:akvarium|viz|minta|tenger|ozmozis|csap)/;
-/** The maker says whose product it is, not which: "a Fauna Marin nitrát teszt fiolájába" stands beside a Fauna Marin food. From the most frequent first words of the same names. */
+/** The maker says whose product it is, not which: "a Fauna Marin nitrát teszt fiolájába" stands beside a Fauna Marin food. From the most frequent first words of the same names; "Modern Reef" is one, and
+ * "reef" stands in names of several makers. */
 const MAKERS = new Set(
   `
   aqua aquabee aquaforest aquaforte aqualight aquavital aquili arka autoaqua bassleer coral creations ecotech eheim essentials factory fauna flipper giesemann grotech
-  hanna hydor jebao jecod kessil korallen lift marin maxspect medic microbe neptune neptunian newa nutrition nyos oase ocean redsea resun rowa ruto salifert schego
+  hanna hydor jebao jecod kessil korallen lift marin maxspect medic microbe modern neptune neptunian newa nutrition nyos oase ocean redsea reef resun rowa ruto salifert schego
   seachem silbermann triton tropic tunze vertex vitalis
 `.trim().split(/\s+/)
 );
@@ -39,7 +40,8 @@ const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, 
 const isAllCaps = (word: string): boolean => /^\p{Lu}{3,}$/u.test(word);
 /** The endings a name takes in a sentence: "AMIN-t", "Energyből", "Energyvel". */
 const ENDING = /^(?:[aeou]?[tsk]|[ae]|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|[a-z]al|[a-z]el|ra|re|rol|tol|ert|ja|je|[aeou]?nk|[aeou]?m)$/;
-const isFormOf = (own: string, word: string): boolean => word === own || (word.startsWith(own) && ENDING.test(word.slice(own.length)));
+/** Two or three letters with an ending are another word: the "CO" of "Triton CO3" is not in "coral". */
+const isFormOf = (own: string, word: string): boolean => word === own || (own.length >= 4 && word.startsWith(own) && ENDING.test(word.slice(own.length)));
 
 /** The words of the name that say which product it is, folded; the ones written in capitals only ("AMIN") may be an everyday word otherwise, so they come apart. */
 function tellingWords(name: string): { telling: string[]; capitals: string[] } {
@@ -82,19 +84,33 @@ const DOSE_SENTENCE_WORDS = new Set(
   `a az ez ezt ezek ennek ebbol ebben igen tehat igy itt akkor ha es de
   adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
   napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
+  kell mennyiseg mennyisege gyakorisag gyakorisaga belole altalaban
+  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado
   gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
-  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
+  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
   sps lps koralltap aminosav`
     .split(/\s+/)
     .filter(Boolean)
 );
+/** The ones of them that may be another product, or a kind of it, when the sentence does not name the asked one ("A koralltáp adagja ..."). */
+const MAY_BE_ANOTHER = new Set("sps lps koralltap aminosav".split(" "));
 /** Another product said without its name, or with a small letter: kalkwasser is written so. */
 const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyik\w*|kalk(?!ul)\w*|\w*meszviz\w*|helyette)(?![a-z])/;
 
 /**
+ * A SENTENCE WITH NO SUBJECT OF ITS OWN takes it from the one before it: "- naponta 0,5 ml 100 literre", "Adagolás: ...", "A gyártó szerint ...", "Az adagja ...". Every word of
+ * it, in small letters too, is on the list above or is the asked product's maker. "Az AMIN jó választás. Az energy adagja ..." has one, and 567 of 612 names in small letters
+ * went out so (barracuda on #170). A word we do not know is a refusal too many, and the list is closed for that.
+ */
+export function hasNoSubjectOfItsOwn(sentence: string, names: readonly string[]): boolean {
+  const makers = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold).filter((word) => MAKERS.has(word));
+  return (fold(sentence).match(/[a-z]+/g) ?? []).every((word) => (DOSE_SENTENCE_WORDS.has(word) && !MAY_BE_ANOTHER.has(word)) || makers.includes(word) || word === "l");
+}
+
+/**
  * MAY A DOSE THAT IS KNOWN FOR ONE PRODUCT ONLY STAND IN THIS SENTENCE (acrobot 80427: the wrong product's dose is the dearest mistake)? Every word with a capital has to be
  * the product's own (any word of its name) or on the list above, so another product stops it without anybody knowing its name. A capital we do not know is a refusal too many.
- * It does not see another product in small letters, so the guard asks for `saysAnyOf` as well; "az AMIN és az energy adagja" is what the two together still let out.
+ * It does not see another product in small letters, so the guard asks for `saysAnyOf`, or `hasNoSubjectOfItsOwn`, as well; "az AMIN és az energy adagja" is what the two together still let out.
  */
 export function speaksOnlyOf(sentence: string, names: readonly string[]): boolean {
   if (ANOTHER.test(fold(sentence))) return false;
