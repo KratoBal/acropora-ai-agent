@@ -2,6 +2,7 @@ import { assertAccessTokenConfig } from "./access-tokens.js";
 import { buildApp } from "./app.js";
 import { initializeDatabase, pool } from "./db.js";
 import { startRetention } from "./retention.js";
+import { assertShopConfig } from "./shop-channel.js";
 
 const app = buildApp();
 
@@ -9,6 +10,7 @@ async function start(): Promise<void> {
   // B43: a broken API_ACCESS_TOKENS stops the start with the entry named, instead of a service that admits nobody
   const callers = assertAccessTokenConfig();
   app.log.info({ callers }, "access token callers");
+  app.log.info({ shops: assertShopConfig() }, "webshops, each with its own product search");
 
   await initializeDatabase(app.log);
 

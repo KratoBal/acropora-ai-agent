@@ -81,6 +81,30 @@ export interface ProductSearchOptions {
   environment?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Which OS is asked, when it is not the service-wide one (a shop's own, `shop-channel.ts`); null: none is set for this caller. */
+  config?: ProductSearchConfig | null;
+  /** The question travels in the body, not in the address, which a server on the way may write down (Acropora OS #3706). */
+  inBody?: boolean;
+}
+
+/** The longest question the OS takes (its `AiProductSearchController`); a longer one is refused, and the model would be told of an outage. */
+export const PRODUCT_SEARCH_MAX_QUERY = 200;
+
+/**
+ * A LONG MESSAGE (the chat takes 4000 characters): the question seldom stands at its beginning, so the LAST sentence with a question
+ * mark is asked, and the beginning only when there is none (acrobot 79783). Either is cut between two words.
+ */
+function shortEnough(text: string): string {
+  if (text.length <= PRODUCT_SEARCH_MAX_QUERY) return text;
+  const question = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    // a "?" inside a web address asks nothing, and a lone "?" holds nothing to search for
+    .filter((sentence) => /\?(?![\p{L}\p{N}])/u.test(sentence) && /[\p{L}\p{N}]/u.test(sentence))
+    .at(-1);
+  const asked = (question ?? text).trim();
+  if (asked.length <= PRODUCT_SEARCH_MAX_QUERY) return asked;
+  const cut = asked.slice(0, PRODUCT_SEARCH_MAX_QUERY + 1).search(/\s+\S*$/);
+  return asked.slice(0, cut > 0 ? cut : PRODUCT_SEARCH_MAX_QUERY);
 }
 
 /**
@@ -95,7 +119,8 @@ export interface ProductSearchOptions {
  */
 export function searchableQuery(message: string): string {
   const { text } = maskContacts(message);
-  return text.replaceAll(CONTACT_PLACEHOLDER, " ").trim() || "-";
+  // the contact goes first: a cut in the middle of one would leave a half the mask does not know
+  return shortEnough(text.replaceAll(CONTACT_PLACEHOLDER, " ").trim()) || "-";
 }
 
 /**
@@ -117,13 +142,13 @@ export async function searchProducts(
   input: { query: string; limit?: number },
   options: ProductSearchOptions = {}
 ): Promise<ProductSearchOutcome> {
-  const config = productSearchConfig(options.environment ?? process.env);
+  const config = options.config === undefined ? productSearchConfig(options.environment ?? process.env) : options.config;
 
   if (!config) {
     return {
       ok: false,
       error: "product_search_not_configured",
-      detail: `ACROPORA_OS_BASE_URL or ${PRODUCT_SEARCH_TOKEN_ENV} is not set`
+      detail: options.config === null ? "no product search is set for this caller" : `ACROPORA_OS_BASE_URL or ${PRODUCT_SEARCH_TOKEN_ENV} is not set`
     };
   }
 
@@ -132,17 +157,20 @@ export async function searchProducts(
   if (input.limit !== undefined) query.set("limit", String(input.limit));
 
   const call = options.fetchImpl ?? fetch;
+  const address = `${config.baseUrl}${PRODUCT_SEARCH_PATH}`;
   let response: Response;
 
   try {
     response = await call(
-      `${config.baseUrl}${PRODUCT_SEARCH_PATH}?${query.toString()}`,
+      options.inBody ? address : `${address}?${query.toString()}`,
       {
-        method: "GET",
+        method: options.inBody ? "POST" : "GET",
         headers: {
           authorization: `Bearer ${config.token}`,
-          accept: "application/json"
+          accept: "application/json",
+          ...(options.inBody ? { "content-type": "application/json" } : {})
         },
+        ...(options.inBody ? { body: JSON.stringify(Object.fromEntries(query)) } : {}),
         signal: AbortSignal.timeout(
           options.timeoutMs ?? PRODUCT_SEARCH_TIMEOUT_MS
         )

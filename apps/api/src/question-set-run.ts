@@ -235,6 +235,10 @@ export interface ModelTiming {
   modelMs: number;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Thinking, in the output count; and input read from the cache. Absent where the server did not send it (an older one). */
+  reasoningTokens?: number | null;
+  cachedInputTokens?: number | null;
+  reasoningEffort?: string | null;
 }
 
 export interface QuestionResult {
@@ -258,6 +262,10 @@ export interface QuestionResult {
    * replacement is only measurable on the full text. Same server gate as the sentence; null otherwise.
    */
   replacedOriginal: string | null;
+  /** The products whose dose the answer tells and no colleague has reviewed (`doseUnreviewed`, the same runner-only gate). Only when there are any. */
+  doseUnreviewed?: string[];
+  /** The dose guard stopped the first answer (`doseRewrite` on /v1/chat): which rule, and what became of the one rewrite. Only when it did. */
+  doseRewrite?: { rule: string; outcome: string };
   /**
    * The model call's own milliseconds and the provider's token counts (`modelTiming` on /v1/chat, the same runner-only gate as
    * `replacedOriginal`; ai-kerdeskeszlet-modellido-szetvalasztas-20261123). Absent in a report written before the server sent it.
@@ -380,6 +388,8 @@ export type SendQuestion = (input: {
       replacedSentence: string | null;
       replacedOriginalSize: { chars: number; sentences: number } | null;
       replacedOriginal: string | null;
+      doseUnreviewed?: string[];
+      doseRewrite?: { rule: string; outcome: string };
       modelTiming?: ModelTiming | null;
       model?: string | null;
       instructionsVersion: string | null;
@@ -446,6 +456,8 @@ export async function runQuestionSet(
       replacedSentence: reply.ok ? reply.replacedSentence : null,
       replacedOriginalSize: reply.ok ? reply.replacedOriginalSize : null,
       replacedOriginal: reply.ok ? reply.replacedOriginal : null,
+      ...(reply.ok && reply.doseUnreviewed ? { doseUnreviewed: reply.doseUnreviewed } : {}),
+      ...(reply.ok && reply.doseRewrite ? { doseRewrite: reply.doseRewrite } : {}),
       modelTiming: reply.ok ? (reply.modelTiming ?? null) : null,
       model: reply.ok ? (reply.model ?? null) : null,
       instructionsVersion: reply.ok ? reply.instructionsVersion : null,
@@ -483,6 +495,11 @@ export interface RunReport {
     /** Answers a guard swapped, and local answers: not scored, not in the glossary totals. */
     replaced: number;
     local: number;
+    /**
+     * Answers the dose guard stopped once and the one rewrite, counted APART from the verdicts: a `rewritten` one is scored as the
+     * model's answer, every other outcome ends in the fixed sentence (`replaced`). Absent in a report written before the rewrite.
+     */
+    doseRewrites?: { rewritten: number; stopped: number; failed: number; slow: number };
     /** Follow-ups whose history held an answer that is not the model's: not scored. */
     void: number;
     errors: number;
@@ -723,14 +740,27 @@ export function compareReports(previous: unknown, next: RunReport): Comparison {
 /** The server's `modelTiming`, or null: a non-negative whole millisecond count, and each token count a non-negative whole number or null. */
 export function modelTimingOf(value: unknown): ModelTiming | null {
   if (!value || typeof value !== "object") return null;
-  const { modelMs, inputTokens, outputTokens } = value as Record<string, unknown>;
+  const { modelMs, inputTokens, outputTokens, reasoningTokens, cachedInputTokens, reasoningEffort } = value as Record<string, unknown>;
   const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
   const count = (n: unknown): number | null | undefined => (n === null ? null : whole(n) ? n : undefined);
   const input = count(inputTokens);
   const output = count(outputTokens);
   return whole(modelMs) && input !== undefined && output !== undefined
-    ? { modelMs, inputTokens: input, outputTokens: output }
+    ? {
+        modelMs,
+        inputTokens: input,
+        outputTokens: output,
+        ...(count(reasoningTokens) === undefined ? {} : { reasoningTokens: count(reasoningTokens) }),
+        ...(count(cachedInputTokens) === undefined ? {} : { cachedInputTokens: count(cachedInputTokens) }),
+        ...(reasoningEffort === null || typeof reasoningEffort === "string" ? { reasoningEffort } : {})
+      }
     : null;
+}
+
+function doseRewriteOf(value: unknown): { doseRewrite: { rule: string; outcome: string } } | null {
+  if (!value || typeof value !== "object") return null;
+  const { rule, outcome } = value as { rule?: unknown; outcome?: unknown };
+  return typeof rule === "string" && typeof outcome === "string" ? { doseRewrite: { rule, outcome } } : null;
 }
 
 function originalSizeOf(value: unknown): { chars: number; sentences: number } | null {
@@ -750,6 +780,12 @@ export function summarize(results: readonly QuestionResult[]): RunReport["summar
     replaced: results.filter((r) => r.verdict === "replaced").length,
     local: results.filter((r) => r.verdict === "local").length,
     void: results.filter((r) => r.verdict === "void").length,
+    doseRewrites: {
+      rewritten: results.filter((r) => r.doseRewrite?.outcome === "rewritten").length,
+      stopped: results.filter((r) => r.doseRewrite?.outcome === "stopped").length,
+      failed: results.filter((r) => r.doseRewrite?.outcome === "failed").length,
+      slow: results.filter((r) => r.doseRewrite?.outcome === "slow").length
+    },
     errors: results.filter((r) => r.error !== null).length,
     judged: {
       pass: results.filter((r) => r.judged?.verdict === "pass").length,
@@ -852,6 +888,8 @@ export function httpSender(options: {
       replacedSentence: typeof body.doseGuardSentence === "string" ? body.doseGuardSentence : null,
       replacedOriginalSize: originalSizeOf(body.replacedOriginalSize),
       replacedOriginal: typeof body.replacedOriginal === "string" && body.replacedOriginal !== "" ? body.replacedOriginal : null,
+      ...(Array.isArray(body.doseUnreviewed) ? { doseUnreviewed: body.doseUnreviewed.map(String) } : {}),
+      ...(doseRewriteOf(body.doseRewrite) ?? {}),
       modelTiming: modelTimingOf(body.modelTiming),
       model,
       instructionsVersion: typeof body.instructionsVersion === "string" ? body.instructionsVersion : null,

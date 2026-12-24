@@ -11,12 +11,16 @@ import { buildApp, type AppDependencies, type ConversationStore } from "./app.js
 */
 const API_TOKEN = "modellido-teszt-kulcs";
 const MODEL_DELAY_MS = 60;
+// two callers as they run since B43 (API_ACCESS_TOKENS): their owner keys are "stage-runner/<key>" and "os-stage/<key>"
+const RUNNER_TOKEN = "modellido-teszt-".repeat(3) + "futtato";
+const OS_TOKEN = "modellido-teszt-".repeat(3) + "os";
 
 describe("the model call's own time and size", () => {
   const saved = { ...process.env };
   before(() => {
     process.env.NODE_ENV = "test";
     process.env.API_ACCESS_TOKEN = API_TOKEN;
+    process.env.API_ACCESS_TOKENS = `stage-runner=${RUNNER_TOKEN},os-stage=${OS_TOKEN}`;
     process.env.OPENAI_API_KEY = "test-openai-key";
     delete process.env.ACROPORA_OS_BASE_URL;
     delete process.env.ACROPORA_OS_AI_SERVICE_TOKEN;
@@ -28,7 +32,7 @@ describe("the model call's own time and size", () => {
     delete process.env.AI_DOSE_GUARD_DEBUG;
   });
 
-  const ask = async (clientKey: string, usage: unknown) => {
+  const ask = async (clientKey: string, usage: unknown, token = API_TOKEN, modelText = "A nitrátot hetente mérd.") => {
     const stored: Array<Record<string, unknown>> = [];
     const store = {
       createConversation: async () => "6f1d0a2c-1b7e-4a3f-9c2d-8b5e4f7a1c30",
@@ -44,7 +48,7 @@ describe("the model call's own time and size", () => {
       responses: {
         create: async () => {
           await new Promise((resolve) => setTimeout(resolve, MODEL_DELAY_MS));
-          return { output_text: "A nitrátot hetente mérd.", ...(usage === undefined ? {} : { usage }) };
+          return { output_text: modelText, ...(usage === undefined ? {} : { usage }) };
         }
       }
     } as unknown as NonNullable<AppDependencies["openai"]>;
@@ -55,10 +59,10 @@ describe("the model call's own time and size", () => {
       const response = await app.inject({
         method: "POST",
         url: "/v1/chat",
-        headers: { authorization: `Bearer ${API_TOKEN}`, "x-client-key": clientKey },
+        headers: { authorization: `Bearer ${token}`, "x-client-key": clientKey },
         payload: { message: "Milyen gyakran mérjem a nitrátot?" }
       });
-      return { body: response.json() as Record<string, unknown>, stored, wholeMs: Date.now() - startedAt };
+      return { status: response.statusCode, body: response.json() as Record<string, unknown>, stored, wholeMs: Date.now() - startedAt };
     } finally {
       await app.close();
     }
@@ -73,7 +77,7 @@ describe("the model call's own time and size", () => {
     // the model call's own time: at least the stand-in's delay, and no more than the whole request took
     assert.ok(timing.modelMs >= MODEL_DELAY_MS - 5, `modelMs ${timing.modelMs}`);
     assert.ok(timing.modelMs <= wholeMs, `modelMs ${timing.modelMs} over the whole ${wholeMs}`);
-    assert.deepEqual(Object.keys(timing).sort(), ["inputTokens", "modelMs", "outputTokens"]);
+    assert.deepEqual(Object.keys(timing).sort(), ["cachedInputTokens", "inputTokens", "modelMs", "outputTokens", "reasoningEffort", "reasoningTokens"]);
     // not stored: the row keeps what it kept (the usage counts it always had), and no timing
     assert.equal(stored.length, 1);
     assert.equal("modelTiming" in stored[0]!, false);
@@ -91,5 +95,33 @@ describe("the model call's own time and size", () => {
     assert.equal("modelTiming" in (await ask("os-user:42", { input_tokens: 1 })).body, false);
     delete process.env.AI_DOSE_GUARD_DEBUG;
     assert.equal("modelTiming" in (await ask("question-set-run", { input_tokens: 1 })).body, false);
+  });
+
+  /*
+    A NAMED TOKEN (acrobot 80108): since B43 the route's key is "<caller>/<key>", and the gate compared THAT with the runner's bare key, so from the day the
+    test AI got named tokens (2026-12-07) every report came without the refused sentence. WHAT TURNS IT RED: the runner of a named caller not getting its
+    fields; OR, the access side, an OS user's key getting them, or a key made to look like the runner's with a caller in front.
+  */
+  it("a named caller's runner gets the refused sentence, the original and the time", async () => {
+    process.env.AI_DOSE_GUARD_DEBUG = "true";
+    const { body } = await ask("question-set-run", { input_tokens: 1 }, RUNNER_TOKEN, "Mérd rendszeresen. Adagolj naponta 5 ml-t.");
+    assert.equal(body.doseGuardSentence, "Adagolj naponta 5 ml-t");
+    assert.equal(body.replacedOriginal, "Mérd rendszeresen. Adagolj naponta 5 ml-t.");
+    assert.equal("modelTiming" in body, true);
+  });
+
+  it("an OS user of a named caller gets none of them, and a key with a caller in it is refused", async () => {
+    process.env.AI_DOSE_GUARD_DEBUG = "true";
+    for (const token of [OS_TOKEN, RUNNER_TOKEN, API_TOKEN]) {
+      const { status, body } = await ask("os-user:42", { input_tokens: 1 }, token, "Adagolj naponta 5 ml-t.");
+      assert.equal(status, 200);
+      assert.equal(typeof body.doseGuard, "string", "the guard did refuse");
+      for (const field of ["doseGuardSentence", "replacedOriginal", "replacedOriginalSize", "modelTiming"])
+        assert.equal(field in body, false, field);
+      assert.equal(JSON.stringify(body).includes("5 ml"), false);
+    }
+    assert.equal((await ask("stage-runner/question-set-run", undefined, OS_TOKEN)).status, 400);
+    delete process.env.AI_DOSE_GUARD_DEBUG;
+    assert.equal("doseGuardSentence" in (await ask("question-set-run", undefined, RUNNER_TOKEN, "Adagolj naponta 5 ml-t.")).body, false);
   });
 });

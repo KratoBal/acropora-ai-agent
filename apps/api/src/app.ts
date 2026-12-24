@@ -1,7 +1,7 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type OpenAI from "openai";
 import { pool } from "./db.js";
-import { callerFor } from "./access-tokens.js";
+import { callerFor, isShopCaller } from "./access-tokens.js";
 import {
   conversationBelongsToClient,
   createConversation,
@@ -45,7 +45,8 @@ import { doseGuardDebugOn, namesDoseSentenceTo } from "./question-set-client.js"
 import { NO_PRODUCT_CONTEXT_INSTRUCTIONS } from "./no-product-context.js";
 import {
   productContextInstructions,
-  productContextSummary
+  productContextSummary,
+  unreviewedDoses
 } from "./product-context.js";
 import {
   DOSING_EXTRACTION_INSTRUCTIONS,
@@ -113,7 +114,16 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
+import { outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
 import { searchProducts } from "./product-search.js";
+import {
+  parseShopRequest,
+  productsOfAnswer,
+  shopConversations,
+  shopEarlierQuestions,
+  shopInstructions,
+  shopSearch
+} from "./shop-channel.js";
 import { classifyRequest, type RecentTurn } from "./request-prefilter.js";
 import {
   PREFILTER_MODEL_LABEL,
@@ -129,7 +139,15 @@ import {
   withColleagueOffer
 } from "./request-prefilter-turns.js";
 import { safeErrorSummary } from "./redact.js";
-import { DOSE_GUARD_FALLBACK, guardAnswerDoses, answerSize } from "./answer-dose-guard.js";
+import { wholeAnswer } from "./answer-length.js";
+import { CHAT_REASONING_EFFORT_ENV, chatModel, reasoningOf, tokenDetails } from "./chat-model.js";
+import { DOSE_GUARD_FALLBACK, DOSE_WHICH_PRODUCT, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
+import {
+  DOSE_REWRITE_FIRST_CALL_AT_MOST_MS,
+  DOSE_REWRITE_TIMEOUT_MS,
+  doseRewriteNote,
+  type DoseRewriteOutcome
+} from "./dose-rewrite.js";
 import {
   LINK_GUARD_FALLBACK,
   LINK_RULE_INSTRUCTIONS,
@@ -146,6 +164,12 @@ import {
   measurementRecommendationInput,
   parseRecommendationRequest
 } from "./measurement-recommendation.js";
+import {
+  addedByDraft,
+  LAB_LETTER_INSTRUCTIONS,
+  labLetterInput,
+  parseLabLetterRequest
+} from "./lab-letter.js";
 import { buildTime, buildVersion } from "./build-version.js";
 import {
   answerIsRatable,
@@ -222,6 +246,8 @@ export function chatInstructions(
     linkRule?: LinkRuleMode;
     /** The glossary text the model is told (the stored list, B2); absent: the code constant. */
     glossary?: string;
+    /** A webshop's customer (`shop-channel.ts`): told in the place of the customer context, which a shop never sends. */
+    shop?: string;
   } = {}
 ): string {
   return [
@@ -233,7 +259,7 @@ export function chatInstructions(
     // under `off`, so the default keeps the prompt what it was.
     ...((options.linkRule ?? "off") === "off" ? [] : [LINK_RULE_INSTRUCTIONS]),
     productContext,
-    customerChatInstructions(resolution),
+    options.shop ?? customerChatInstructions(resolution),
     // Only while the colleague offer is made (see request-prefilter-turns.ts); with the switch off the instructions are unchanged.
     ...(options.colleagueOfferActive
       ? [
@@ -289,6 +315,36 @@ export function readUsage(response: unknown): MessageUsage | undefined {
     parsed.totalTokens === undefined
     ? undefined
     : parsed;
+}
+
+/** The counts of the answer's call, and of its rewrite where one came back; a count either call did not send is null, never a part of the sum. */
+function timingOfCalls(first: unknown, second: unknown) {
+  const of = (response: unknown) => ({
+    inputTokens: readUsage(response)?.inputTokens ?? null,
+    outputTokens: readUsage(response)?.outputTokens ?? null,
+    ...tokenDetails(response)
+  });
+  const one = of(first);
+  if (second === undefined) return one;
+  const two = of(second);
+  const sum = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+  return {
+    inputTokens: sum(one.inputTokens, two.inputTokens),
+    outputTokens: sum(one.outputTokens, two.outputTokens),
+    reasoningTokens: sum(one.reasoningTokens, two.reasoningTokens),
+    cachedInputTokens: sum(one.cachedInputTokens, two.cachedInputTokens)
+  };
+}
+
+/** The stored cost of an answer that took two model calls. */
+function addUsage(first: MessageUsage | undefined, second: MessageUsage | undefined): MessageUsage | undefined {
+  if (!first || !second) return first ?? second;
+  const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
+  return {
+    inputTokens: sum(first.inputTokens, second.inputTokens),
+    outputTokens: sum(first.outputTokens, second.outputTokens),
+    totalTokens: sum(first.totalTokens, second.totalTokens)
+  };
 }
 
 /**
@@ -396,6 +452,8 @@ export interface AppLogger {
 interface ChatBody {
   message?: string;
   conversationId?: string;
+  /** Only from a shop, with the rest of what `parseShopRequest` reads. */
+  history?: unknown;
 }
 
 export interface AppDependencies {
@@ -469,7 +527,8 @@ export const MISSING_CLIENT_KEY = "missing x-client-key";
  */
 export function buildApp(dependencies: AppDependencies = {}) {
   const limits = aiProviderLimits();
-  const conversations =
+  /** What stores; the chat route goes through `conversations`, which for a shop is this one without the text. */
+  const storedConversations =
     dependencies.conversations ?? databaseConversationStore;
   const ratings = dependencies.ratings ?? databaseRatingStore;
   const glossaryAdmin =
@@ -610,7 +669,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
    */
   function tokenIsValid(authorization: string | undefined): boolean {
     // B43: one of the named tokens (API_ACCESS_TOKENS) or the legacy API_ACCESS_TOKEN; access-tokens.ts
-    return callerFor(authorization) !== null;
+    const caller = callerFor(authorization);
+    // A WEBSHOP'S TOKEN OPENS THE CHAT AND NOTHING ELSE (barracuda 80793): it lives in an application that faces the internet, and the other routes
+    // write the glossary everybody's answers are made under, or start other model calls. Refused here, so a route added later is closed to it by itself.
+    return caller !== null && !isShopCaller(caller.name);
   }
 
   /**
@@ -666,8 +728,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
   /** The buckets a chat spends: its own (key or address) and, with a key, its address's ceiling as well. */
   function chatRateBuckets(request: { ip: string; headers: Record<string, unknown> }): [string, number][] {
     const own = rateKeyOf(request);
+    // a shop's visitors come from the same host as the OS: their crowd must not use up its people's ceiling, so each shop has one of its own
+    const caller = callerFor(request.headers.authorization as string | undefined)?.name;
     return own.startsWith("client:")
-      ? [[own, rateLimitPerMinute], [`ceiling:${request.ip}`, addressCeilingPerMinute]]
+      ? [[own, rateLimitPerMinute], [`ceiling:${isShopCaller(caller) ? `${caller}:` : ""}${request.ip}`, addressCeilingPerMinute]]
       : [[own, rateLimitPerMinute]];
   }
 
@@ -751,6 +815,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
    * that would have been cut with no HTTP answer now answers 504 `ai_chat_deadline`, which the OS names to the person.
    */
   const chatDeadline = chatDeadlineMs(limits.connectionTimeoutMs);
+  const { unknownEffort, ...atStart } = chatModel();
+  app.log.info({ chatModel: atStart }, "the model of the customer's answer");
+  if (unknownEffort !== null)
+    app.log.warn({ variable: CHAT_REASONING_EFFORT_ENV, value: unknownEffort.slice(0, 20), used: atStart.effort }, "unknown reasoning level, the default is used");
   /**
    * THE ACTIVE GLOSSARY, READ ONLY (card 7a5ea203, B3). The question-set runner reads its expectation for the abbreviation checks here, from
    * the server it measures, so the measurement follows the stored list (a glossary edit moves the expectation with the text). Token
@@ -830,7 +898,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
     reply: FastifyReply,
     deadline: ChatDeadline
   ) {
-    if (!tokenIsValid(request.headers.authorization)) {
+    // the one route a webshop's token opens (`tokenIsValid` refuses it)
+    if (callerFor(request.headers.authorization) === null) {
       return reply.code(401).send({
         error: "unauthorized"
       });
@@ -858,6 +927,21 @@ export function buildApp(dependencies: AppDependencies = {}) {
         error: "message is too long"
       });
     }
+
+    /**
+     * A WEBSHOP'S CUSTOMER (`shop-channel.ts`): no text is stored, the history comes with the request, the catalogue is the shop's own. A caller that is no
+     * shop and sends a history is refused: it believes that nothing is kept, and everything would be.
+     */
+    const caller = callerFor(request.headers.authorization)?.name;
+    const isShop = isShopCaller(caller);
+    if (!isShop && request.body?.history !== undefined)
+      return reply.code(400).send({ error: "a history is only taken from a shop" });
+    const shopRequest = isShop ? parseShopRequest(request.body) : null;
+    if (shopRequest && !shopRequest.ok) return reply.code(400).send({ error: shopRequest.error });
+    if (isShop && request.headers["x-acropora-user-id"] !== undefined)
+      return reply.code(400).send({ error: "a shop sends no customer" });
+    const shop = shopRequest?.ok ? shopRequest.value : null;
+    const conversations = isShop && shop ? shopConversations(storedConversations, caller, shop, message) : storedConversations;
 
     /**
      * The customer is resolved before anything is written.
@@ -889,6 +973,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
     const clientKey = ownerKeyOf(request);
     if (clientKey === null)
       return reply.code(400).send({ error: clientKeyRefusal(request.headers["x-client-key"]) });
+    /**
+     * The key as it was SENT, for the question-set runner's fields below (acrobot 80108). Since B43 (#152) `clientKey` is "<caller>/<key>" for a named
+     * token, so the runner's own key never matched and its reports lost the refused sentence, the original and the model's time from 2026-12-07 on.
+     */
+    const debugKey = clientKeyOf(request.headers["x-client-key"]);
     /*
      * Who this conversation is about. A conversation is continued only for the
      * same subject it was started for (card a3e0327f): otherwise a second
@@ -963,8 +1052,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * channel and the outcome are logged, never the value. `contactFlow` is read once and used for both halves of the flow.
      */
     // the offer's state for this request: the environment's gate and the OS box (card f5b8f7ba, acrobot 49021), read once
-    const offerActive = await colleagueOfferActive();
-    const contactFlow = await contactFlowActive(process.env, undefined, Date.now(), offerActive);
+    // never for a shop: it has its own "ask a colleague" box, and the contact request needs a stored message to be masked
+    const offerActive = shop ? false : await colleagueOfferActive();
+    const contactFlow = shop ? false : await contactFlowActive(process.env, undefined, Date.now(), offerActive);
     const previousRow = history.length >= 2 ? history[history.length - 2] : undefined;
     const foundContact =
       contactFlow &&
@@ -1072,7 +1162,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         );
       const verdict = classifyRequest(message, earlier);
 
-      if (verdict.decision !== "pass") {
+      // on a product page a question that names no subject ("Mire jó?") has one
+      if (verdict.decision !== "pass" && !(verdict.decision === "ask" && shop?.viewing)) {
         // The series is a number, never text. It is replayed from the history (no stored counter).
         const series =
           verdict.decision === "block" ? offTopicSeries(earlier) : 0;
@@ -1156,8 +1247,20 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * gets its own paragraph in the prompt. An outage must not read like an
      * empty catalogue.
      */
-    const productSearch = await searchProducts({ query: message });
-    const productContext = productContextInstructions(productSearch);
+    // a question that names no product ("és mennyi az ára?") is answered from the product the customer asked about before (card c5c07674)
+    const turnSearch = await searchProductsForTurn(
+      message,
+      shop
+        ? shopEarlierQuestions(shop, message)
+        : history
+            .slice(0, -1)
+            .filter((item) => item.role === "user")
+            .map((item) => item.content)
+            .reverse(),
+      isShop ? shopSearch(caller, searchProducts) : searchProducts
+    );
+    const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose, packOfOne } = turnSearch;
+    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined, packOfOne);
     /**
      * The same search, in the shape the surface reads.
      *
@@ -1165,7 +1268,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * classifier - so "what the model was told" and "what we report it was
      * told" are one claim, not two that can drift.
      */
-    const productContextSeen = productContextSummary(productSearch);
+    const productContextSeen = productContextSummary(productSearch, fromEarlierQuestion);
 
     if (!productSearch.ok) {
       request.log.warn(
@@ -1210,25 +1313,94 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // was told, not whatever the cache holds a second later (card 7a5ea203, B2).
       const glossaryNow = await glossary.current();
       const answerInstructionsVersion = instructionsVersionOf(glossaryNow.text);
+      // one reading for the call, the stored row and the reply
+      const chosen = chatModel();
       const modelStartedAt = Date.now();
-      const response = await openai.responses.create({
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
+      // one set of parameters for the answer and for its one rewrite
+      const modelCall = {
+        model: chosen.model,
         instructions: chatInstructions(resolvedCustomer, productContext, {
           colleagueOfferActive: offerActive,
           contactRequestActive: contactFlow,
           linkRule,
-          glossary: glossaryNow.text
+          glossary: glossaryNow.text,
+          ...(shop ? { shop: shopInstructions(shop) } : {})
         }),
-        input: modelInput,
+        ...reasoningOf(chosen),
+        max_output_tokens: chosen.maxOutputTokens,
         store: false
-      }, { signal: deadline.signal });
+      };
+      const response = await openai.responses.create({ ...modelCall, input: modelInput }, { signal: deadline.signal });
       const modelMs = Date.now() - modelStartedAt;
+
+      // The end of an answer that was stopped is not a sentence (`answer-length.ts`): what is judged and sent is what was said whole.
+      const { text: wholeText, cut: answerCut } = wholeAnswer(
+        response.output_text ?? "",
+        response.status === "incomplete" ? (response.incomplete_details?.reason ?? "unknown") : null
+      );
+      if (answerCut !== null)
+        request.log.warn(
+          { answerCut, characters: (response.output_text ?? "").length },
+          "the answer was stopped or too long; its unfinished end was left out"
+        );
 
       // NO DOSE LEAVES THAT THE MANUFACTURER DID NOT GIVE (Acropora OS card
       // 85c38ab1): every dose statement must be a FIXED dose of a hit; else the
       // customer gets the label-or-colleague sentence. The reason is logged,
       // the model's sentence is not (it may quote the customer).
-      const doseGuard = guardAnswerDoses(response.output_text ?? "", productSearch);
+      // A sentence ABOUT a confirmed dose, with no amount in it, is left out of
+      // the answer instead of costing it.
+      let {
+        answer: modelText,
+        leftOut: doseTalkLeftOut,
+        result: doseGuard
+      } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
+      // ONE REWRITE FOR A STOPPED ANSWER (`dose-rewrite.ts`): the same guard reads it from the beginning.
+      const firstDoseGuard = doseGuard;
+      let doseRewrite: { rule: string; outcome: DoseRewriteOutcome } | null = null;
+      let rewriteUsage: MessageUsage | undefined;
+      let rewriteAnswer: unknown;
+      let rewriteMs = 0;
+      if (!firstDoseGuard.ok && !deadline.expired()) {
+        const rule = firstDoseGuard.rule;
+        const rewriteStartedAt = Date.now();
+        let outcome: DoseRewriteOutcome = "slow";
+        if (modelMs <= DOSE_REWRITE_FIRST_CALL_AT_MOST_MS)
+          try {
+            const second = await openai.responses.create(
+              {
+                ...modelCall,
+                input: [...modelInput, { role: "developer" as const, content: doseRewriteNote(rule, firstDoseGuard.sentence) }]
+              },
+              { signal: AbortSignal.any([deadline.signal, AbortSignal.timeout(DOSE_REWRITE_TIMEOUT_MS)]) }
+            );
+            rewriteAnswer = second;
+            rewriteUsage = readUsage(second);
+            const whole = wholeAnswer(
+              second.output_text ?? "",
+              second.status === "incomplete" ? (second.incomplete_details?.reason ?? "unknown") : null
+            ).text;
+            const read = withoutDoseTalk(whole, outcomeForDoseGuard(turnSearch));
+            outcome = !read.answer.trim() ? "failed" : read.result.ok ? "rewritten" : "stopped";
+            if (outcome === "rewritten") {
+              modelText = read.answer;
+              doseTalkLeftOut = read.leftOut;
+              doseGuard = read.result;
+            }
+          } catch {
+            outcome = "failed";
+          }
+        if (outcome !== "slow") rewriteMs = Date.now() - rewriteStartedAt;
+        doseRewrite = { rule, outcome };
+        // the fact and its end, never a sentence
+        request.log.info(
+          { doseRewrite: { rule, outcome, ms: Date.now() - rewriteStartedAt } },
+          "a stopped answer: one rewrite"
+        );
+      }
+      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
+      const doseUnreviewed = doseGuard.ok && doseGuard.doseStatements > 0 ? unreviewedDoses(productSearch) : [];
+      if (doseUnreviewed.length > 0) request.log.info({ doseUnreviewed }, "the answer tells a dose that no colleague has reviewed yet");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
       // runs nothing; `log` reports and leaves the answer; `enforce` replaces it.
       // Read on the model's own text, so a dose fallback does not hide a link.
@@ -1247,16 +1419,18 @@ export function buildApp(dependencies: AppDependencies = {}) {
         linkSources === null
           ? null
           : guardAnswerLinks({
-              answer: response.output_text ?? "",
+              answer: modelText,
               userMessage: message,
               outcome: productSearch,
               sources: linkSources.sources
             });
       const modelAnswer = !doseGuard.ok
-        ? DOSE_GUARD_FALLBACK
+        ? doseGuard.rule === "no-product-named"
+          ? DOSE_WHICH_PRODUCT
+          : DOSE_GUARD_FALLBACK
         : linkRule === "enforce" && linkGuard && !linkGuard.ok
           ? LINK_GUARD_FALLBACK
-          : response.output_text;
+          : modelText;
       // SLICE 3: after the fourth customer turn, ONE sentence is appended by local logic (no model call of its own). Behind its OWN
       // switch (AI_CHAT_COLLEAGUE_OFFER, off by default) and the gate's. The count is of the history the route loaded, with the message being answered in it.
       const offerColleague =
@@ -1277,10 +1451,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
           { doseGuard: doseGuard.reason, rule: doseGuard.rule },
           "the answer stated a dose the catalogue does not hold; replaced"
         );
-      // The host only, never the URL (it may carry the customer's words).
+      // The host only, never the URL (it may carry the customer's words). For a shop only how many: a host can be the customer's own word too.
       if (linkGuard && !linkGuard.ok)
         request.log.warn(
-          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: linkGuard.hosts } },
+          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: shop ? linkGuard.hosts.length : linkGuard.hosts } },
           linkRule === "enforce"
             ? "the answer linked outside our domain; replaced"
             : "the answer linked outside our domain; logged, not replaced"
@@ -1308,8 +1482,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         conversationId: activeConversationId,
         role: "assistant",
         content: answerText,
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
-        usage: readUsage(response),
+        model: chosen.model,
+        usage: addUsage(readUsage(response), rewriteUsage),
         instructionsVersion: answerInstructionsVersion,
         glossaryVersion: glossaryNow.version,
         ...(offerColleague && contactFlow
@@ -1342,20 +1516,24 @@ export function buildApp(dependencies: AppDependencies = {}) {
         doseGuard: doseGuard.ok ? null : doseGuard.reason,
         /** Which reading of the guard found it (t-20261116-adagolasi-or-szukites): the question-set run reports it. */
         doseGuardRule: doseGuard.ok ? null : doseGuard.rule,
+        /** A stopped first answer: which rule, and what became of the one rewrite (`dose-rewrite.ts`); null when nothing was stopped. */
+        doseRewrite,
         /**
          * The sentence that set the guard off, ONLY to the question-set runner's own client key AND only where the
          * instance allows it (see question-set-client.ts; acrobot 53798, 53803; barracuda #103). The runs narrowed the
          * guard blind: the swapped text is not stored. The test AI also answers the live OS, and an OS key
          * (`os-user:<id>`) never gets the field, switch or no switch.
          */
-        ...(namesDoseSentenceTo(clientKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
+        ...(namesDoseSentenceTo(debugKey) && doseTalkLeftOut > 0 ? { doseTalkLeftOut } : {}),
+        ...(namesDoseSentenceTo(debugKey) && doseUnreviewed.length > 0 ? { doseUnreviewed } : {}),
+        ...(namesDoseSentenceTo(debugKey) && !firstDoseGuard.ok ? { doseGuardSentence: firstDoseGuard.sentence } : {}),
         /**
          * THE ANSWER BEFORE A GUARD REPLACED IT: its size (two numbers, task t-20261117-csere-elotti-meret; acrobot 55186) and, since acrobot 58812,
          * its full text, so a false replacement can be measured on the whole answer (the size alone could not say WHICH sentence set the guard
          * off, and the guard stops at the first). Only to the question-set runner (the same gate as the sentence above: its own client key AND the
          * instance switch, so the text goes where the refused sentence already goes), only in this response, not in the log and not in the stored row.
          */
-        ...(namesDoseSentenceTo(clientKey) && (!doseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
+        ...(namesDoseSentenceTo(debugKey) && (!firstDoseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
           ? { replacedOriginalSize: answerSize(response.output_text), replacedOriginal: response.output_text }
           : {}),
         /**
@@ -1365,12 +1543,12 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * as the fields above (the runner's own client key AND the instance switch), not stored, not logged. A count the provider did not
          * send is null, never zero.
          */
-        ...(namesDoseSentenceTo(clientKey)
+        ...(namesDoseSentenceTo(debugKey)
           ? {
               modelTiming: {
-                modelMs,
-                inputTokens: readUsage(response)?.inputTokens ?? null,
-                outputTokens: readUsage(response)?.outputTokens ?? null
+                ...timingOfCalls(response, rewriteAnswer),
+                modelMs: modelMs + rewriteMs,
+                reasoningEffort: chosen.effort
               }
             }
           : {}),
@@ -1385,7 +1563,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
                 ownLinks: linkGuard.ownLinks,
                 ownProductPathLinks: linkGuard.ownProductPathLinks
               },
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
+        model: chosen.model,
         /**
          * What this answer actually had in front of it.
          *
@@ -1397,6 +1575,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * judge can see what the answer was built from.
          */
         productContext: productContextSeen,
+        /** For a shop: which of its products the answer is about, so it can show its own card. */
+        ...(shop ? { products: productsOfAnswer(turnSearch, answerText) } : {}),
         // Temporary, so that the binding is visible from the outside. See
         // customerChatFields, which also decides what an anonymous chat gets.
         ...customerChatFields(resolvedCustomer)
@@ -1408,12 +1588,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
         return reply;
       }
       const failure = aiProviderFailure(error, Date.now() - askedAt);
+      const { message: providerMessage, ...providerError } = safeErrorSummary(error);
 
       // The error object is never handed to the logger: its shape belongs to
       // the provider, and a provider error can quote a key back at us.
       request.log.error(
         {
-          aiProviderError: safeErrorSummary(error),
+          // for a shop not even its message: it can quote the question, and nothing a shop's customer writes is kept (barracuda 80793)
+          aiProviderError: shop ? { name: error instanceof Error ? error.name : "unknown", ...providerError } : { message: providerMessage, ...providerError },
           aiProviderOutcome: failure.body.error,
           waitedMs: failure.body.waitedMs,
           timeoutMs: limits.timeoutMs
@@ -1512,6 +1694,91 @@ export function buildApp(dependencies: AppDependencies = {}) {
           timeoutMs: limits.timeoutMs
         },
         "OpenAI request failed for a measurement recommendation"
+      );
+
+      return reply.code(failure.status).send(failure.body);
+    }
+  });
+
+  /**
+   * The Hungarian summary of a laboratory's letter (Acropora OS card d9f9761f).
+   *
+   * The OS server calls it with the shared token and sends the masked letter
+   * alone. Nothing is stored here or at the provider, and the letter is never
+   * logged. A draft that adds a number of its own is refused (`lab-letter.ts`).
+   */
+  app.post("/v1/lab-letter-summaries", async (request, reply) => {
+    if (!tokenIsValid(request.headers.authorization)) {
+      return reply.code(401).send({
+        error: "unauthorized"
+      });
+    }
+
+    if (!consumeRateLimits(routeRateBuckets(request))) {
+      return reply
+        .code(429)
+        .header("Retry-After", "60")
+        .send({
+          error: "rate limit exceeded"
+        });
+    }
+
+    const parsed = parseLabLetterRequest(request.body);
+
+    if (!parsed.ok) {
+      return reply.code(400).send({
+        error: parsed.error
+      });
+    }
+
+    if (!process.env.OPENAI_API_KEY) {
+      return reply.code(503).send({
+        error: "AI provider is not configured"
+      });
+    }
+
+    const model = process.env.OPENAI_MODEL ?? "gpt-5.1";
+    const askedAt = Date.now();
+
+    try {
+      const response = await openai.responses.create({
+        model,
+        instructions: LAB_LETTER_INSTRUCTIONS,
+        input: [
+          {
+            role: "user",
+            content: labLetterInput(parsed.letter)
+          }
+        ],
+        store: false
+      });
+
+      const text = (response.output_text ?? "").trim();
+      const added = addedByDraft(text, parsed.letter);
+
+      if (!text || added.length) {
+        request.log.warn(
+          { added: added.length, empty: !text },
+          "the letter summary was refused"
+        );
+        return reply.code(502).send({
+          error: "no usable summary"
+        });
+      }
+
+      return { text, model };
+    } catch (error) {
+      const failure = aiProviderFailure(error, Date.now() - askedAt);
+
+      // never the error object: a provider error can quote a key back at us
+      request.log.error(
+        {
+          aiProviderError: safeErrorSummary(error),
+          aiProviderOutcome: failure.body.error,
+          waitedMs: failure.body.waitedMs,
+          timeoutMs: limits.timeoutMs
+        },
+        "OpenAI request failed for a lab letter summary"
       );
 
       return reply.code(failure.status).send(failure.body);

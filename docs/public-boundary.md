@@ -34,6 +34,27 @@ Acropora OS user-context endpoint
   nothing downstream can tell the difference: this API cannot see where the identifier came from.
 - An anonymous visitor must not be given order, warranty, device or any other personal data.
 
+## A webshop in front
+
+A webshop's backend is such a layer (Acropora OS card 99a83bee). Its token stands in
+`SHOP_ACCESS_TOKENS` under a name `shop-...`, and that alone puts its requests in the shop's mode (`shop-channel.ts`):
+
+- **Nothing its customers write is stored here.** The history comes with each request (`history`,
+  required), and the rows kept for our own counts have an empty text and no visitor. The shop decides
+  what it keeps for a registered customer.
+- Its token opens `/v1/chat` and nothing else: every other route answers it with a 401.
+- It sends no customer and no `conversationId`; both are refused. So an answer cannot hold an order or
+  any other personal data.
+- It has its own catalogue (`SHOP_PRODUCT_SEARCH_URLS`, `SHOP_PRODUCT_SEARCH_TOKENS`) and never the
+  service-wide one. Of a product the model gets what a customer may see: of the facts only the dosing,
+  and whether there is stock, not how many.
+- Opening hours, address and delivery fees come with the request (`shopFacts`), from the shop's own
+  settings. Nothing of them is written in the prompt.
+
+`shop-channel.spec.ts` holds each of these through the real route. What it cannot hold: how long the
+model's provider keeps its own abuse log. The calls ask for no storage (`store: false`), and the
+provider's retention has to be checked before a shop tells its customers that nothing is kept.
+
 ## What is true today, measured
 
 - **`X-Acropora-User-Id` is a claim, not proof.** The only credential this API checks is the
