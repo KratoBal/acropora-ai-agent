@@ -195,6 +195,14 @@ export const PLAIN_WORDS_RULES = [
   "   készletet vagy az árat nem látod, vagy hogy nincs élő adatod."
 ].join("\n");
 
+const NO_EARLIER_DOSE = "- Adagot ebből a blokkból ne mondj: a termék címkéjére vagy a kollégánkra hivatkozz.";
+/** In its place, when the question asks the dose of the one product asked about before (`TurnSearch.dose`; acrobot 80353). */
+export const EARLIER_DOSE_RULE = [
+  "- A mostani kérdés a korábban kérdezett termék ADAGOLÁSÁRÓL szól, és a gyártó adagja a",
+  "  blokkban áll. Ezt mondd meg egy mondatban, a termék nevével (a kiszerelés nélkül), változatlanul: mennyi, hány",
+  "  liter vízhez, milyen gyakran. Ne számold át más vízmennyiségre, és más adagot ne mondj."
+].join("\n");
+
 /**
  * WHOSE DATA THIS IS, when the block was found for an earlier question (`product-search-earlier.ts`; acrobot 80108). THE DANGER: the question now names another product,
  * one we did not find, and the earlier one's price is said for it. So the block is announced as what it is, and a price from it carries the product's name.
@@ -210,7 +218,7 @@ export const EARLIER_QUESTION_RULES = [
   "  becslésnek sem.",
   "- Ha a vásárló a két kérdés között másik termékre tért át, a mostani kérdése arra",
   "  vonatkozik, és erre a blokk szintén nem használható.",
-  "- Adagot ebből a blokkból ne mondj: a termék címkéjére vagy a kollégánkra hivatkozz.",
+  NO_EARLIER_DOSE,
   "- Ha a blokkból árat vagy készletet mondasz, ugyanabban a mondatban nevezd meg",
   "  a terméket a blokkban álló nevén.",
   "- Ha a mostani kérdés nem termékről szól, a blokkot ne hozd szóba."
@@ -229,7 +237,8 @@ export const EARLIER_QUESTION_RULES = [
 export function productContextInstructions(
   outcome: ProductSearchOutcome,
   fromEarlierQuestion = false,
-  noPack?: "missing" | "unclear"
+  noPack?: "missing" | "unclear",
+  tellsDose = false
 ): string {
   const state = classifyProductContext(outcome);
 
@@ -247,7 +256,7 @@ export function productContextInstructions(
     return noPack === "missing" ? MISSING_PACK_INSTRUCTIONS : noPack === "unclear" ? UNCLEAR_PACK_INSTRUCTIONS : EMPTY_RESULT_INSTRUCTIONS;
 
   return [
-    ...(fromEarlierQuestion ? [EARLIER_QUESTION_RULES, ""] : []),
+    ...(fromEarlierQuestion ? [tellsDose ? EARLIER_QUESTION_RULES.replace(NO_EARLIER_DOSE, EARLIER_DOSE_RULE) : EARLIER_QUESTION_RULES, ""] : []),
     fromEarlierQuestion
       ? "Az alábbi adatblokk a saját katalógusunkból való, a korábbi kérdésre keresve."
       : "Az alábbi adatblokk a saját katalógusunkból való, erre a kérdésre keresve.",

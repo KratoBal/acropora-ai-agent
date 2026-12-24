@@ -1,3 +1,4 @@
+import { namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -267,6 +268,19 @@ const REACH =
  * "Az árát nem látom a rendszerben" is the shop's system, not the aquarium, and "adagolókupak" is a device.
  */
 const RATE = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)(?:-?t)?\\s*(?:\\/\\s*\\d|(?:[a-z]+\\s+)?${NUM}\\s*(?:l|liter)-?(?:re|enkent)\\b)`);
+/**
+ * HALF A BOTTLE IS AN AMOUNT TOO (acrobot 80353): "Fél üveg 100 literre" left, because "üveg" made it a pack's reach. A part of a pack beside the water, the aquarium,
+ * a dosing verb or how often is a dose; a whole one only beside a rate or the aquarium, and not where it says how long or how far it lasts ("Egy üveg 2000 literre elég").
+ */
+const PACK = "(?:kis |nagy |teljes |egesz )?(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla)(?:nyi(?:t|val)?|[gnbzk](?:al|el)|val|et|ot|t)?";
+const PART_OF_A_PACK = new RegExp(`\\b(?:fel|negyed|harmad|haromnegyed|ketharmad|masfel|1/[2-4])[ -]?${PACK}\\b|\\b(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla) (?:fel|negyed|harmad|haromnegyed|ketharmad)(?:et|at)\\b`);
+const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:kozott|koze|mogott|moge|mellett|elott)\\b)`);
+const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
+const givesAPack = (s: string) =>
+  (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
+  (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
+    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same
+    (DOSING_VERB.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -319,11 +333,27 @@ const TEST_VESSEL =
  * THE SAMPLE EXCUSES ITS OWN AMOUNT ONLY (barracuda on #168): "A minta alapján adj 5 ml-t", "Vízmintavétel után adj 10 csepp Energyt" named it as the reason or the time,
  * and an invented dose left. So the amount is the sample's ("5 ml vízmintát"), alone in its sentence, or it goes INTO it ("a mintához cseppents 5 cseppet"). A vessel
  * is not a reason: it stays as it was.
+ * "INTO THE SAMPLE" HAS TO BE FOLLOWED BY THE GIVING OR BY A STOP (barracuda on #168, second round): "a vízmintához képest adj 5 ml-t", "a mintához igazodva" compare. And no
+ * second amount beside it, written out or not: "a mintához cseppents 5 cseppet, majd adj 10 ml AMIN-t", "végy 5 ml vízmintát, majd adj tíz csepp AMIN-t".
  */
 const VESSEL = /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|vial\w*|cuvette\w*|test tube\w*)\b/;
-const INTO_SAMPLE = /\b(?:[a-z]*viz)?minta(?:viz)?(?:ba|hoz|be|hez)\b|\b(?:into|to) (?:the |your |a )?(?:water )?(?:sample|probe)\b/;
+const INTO_SAMPLE =
+  /\b(?:[a-z]*viz)?minta(?:viz)?(?:ba|hoz|be|hez)\b(?=\s*(?:$|[,:()\d\u2013-]|(?:es|vagy|majd|eloszor|ezutan|egyenkent|pontosan|ovatosan|lassan|meg|most|szamolj|adagolj|kell|kerul|megy|cseppents|cseppentesz|csepegtess|csepegtetsz|csepegtesd|adj|adsz|adunk|tegyel|teszel|tolts|toltesz|onts|ontesz|keverj|keversz)\b))|\b(?:add|put|drip|pour|give|mix)\b[^,;]*\b(?:into|to) (?:the |your |a )?(?:water )?(?:sample|probe)\b/;
 const SAMPLE_AMOUNT = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)\\s+(?:of (?:the |your )?)?(?:[a-z]*viz ?|water |akvariumi |tiszta )?(?:minta(?:t|viz(?:et)?)?|samples?|probe)\\b`);
-const measuresTheSample = (s: string) => VESSEL.test(s) || INTO_SAMPLE.test(s) || (SAMPLE_AMOUNT.test(s) && [...s.matchAll(AMOUNT)].length === 1);
+const SAMPLE_OWN = new RegExp(SAMPLE_AMOUNT.source, "g");
+/** "cseppents" is the verb, not the unit. */
+const ONE_AMOUNT = (s: string) => {
+  const amounts = [...s.matchAll(AMOUNT)].length;
+  const unitLeft = UNIT_WORD.test(s.replace(SAMPLE_OWN, " ").replace(AMOUNT, " ").replace(/\bcsepp(?:ents|entesz)\b/g, " "));
+  return amounts === 1 && !unitLeft;
+};
+const measuresTheSample = (s: string) => VESSEL.test(s) || ((INTO_SAMPLE.test(s) || SAMPLE_AMOUNT.test(s)) && ONE_AMOUNT(s));
+/**
+ * A TEST STEP THAT NAMES A PRODUCT WE FOUND GIVES THAT PRODUCT (barracuda on #168): "a vízmintához cseppents 5 csepp AMIN-t". A test kit is the exception, its steps are about
+ * itself. Which of the name's words count: `product-name-words.ts`.
+ */
+const TEST_KIT = /\b(?:teszt\w*|\w*teszt|test\w*|reagens\w*|reagent\w*|kemcso\w*|kuvett\w*|fiola\w*|refrakto\w*|foto\w*|checker|profi)\b/;
+const namesAHit = (raw: string, names: readonly string[]): boolean => names.some((name) => !TEST_KIT.test(fold(name)) && namesProduct(raw, name));
 const AQUARIUM_TARGET =
   /\b(?:akvarium(?:ba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
 /**
@@ -365,7 +395,8 @@ const waterTheLeafletSays = (s: string): boolean => {
  */
 const TARGET_WORD = /\b(?:[a-z]{3,}|[a-z0-9]+-)(?:ba|be|ra|re|hoz|hez)\b|\b(?:into|to)\s+(?:(?:the|your|a)\s+)?[a-z]+/g;
 const namesOtherTarget = (s: string) => [...s.matchAll(TARGET_WORD)].some((m) => !TEST_VESSEL.test(m[0]));
-const isTestStep = (s: string, volumes: number, periods: number) =>
+const isTestStep = (s: string, volumes: number, periods: number, raw: string, names: readonly string[]) =>
+  !namesAHit(raw, names) &&
   (measuresTheSample(s) ||
     (((TEST_SAYS.test(s) && WATER_TAKEN.test(s)) || waterTheLeafletSays(s)) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
   volumes === 0 &&
@@ -459,7 +490,12 @@ function hitNamesOf(outcome: ProductSearchOutcome): string[] {
   return hits
     .map((hit) => (hit as { name?: unknown })?.name)
     .filter((name): name is string => typeof name === "string" && name.trim() !== "")
-    .map((name) => fold(name).trim());
+}
+
+/** The products the one dose we have is for, when it was found for an earlier question (`outcomeForDoseGuard`). */
+function onlyForOf(outcome: ProductSearchOutcome): string[] | null {
+  const hits = outcome.ok ? (outcome.result as { hits?: { onlyFor?: string[] }[] })?.hits : undefined;
+  return Array.isArray(hits) ? (hits.find((hit) => Array.isArray(hit?.onlyFor))?.onlyFor ?? null) : null;
 }
 
 function isBareName(sentence: string, names: readonly string[]): boolean {
@@ -541,7 +577,9 @@ export function guardAnswerDoses(
   outcome: ProductSearchOutcome
 ): DoseGuardResult {
   const facts = fixedDosesOf(outcome);
-  const names = hitNamesOf(outcome);
+  const writtenNames = hitNamesOf(outcome);
+  const names = writtenNames.map((name) => fold(name).trim());
+  const onlyFor = onlyForOf(outcome);
   let statements = 0;
   let before = "";
   const all = sentences(answer);
@@ -583,6 +621,7 @@ export function guardAnswerDoses(
       )
         return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "litre-dose", sentence: raw.trim() };
     }
+    if (givesAPack(s)) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     // a pack's reach stands without a period; with one ("elég naponta 3 csepp")
     // the sentence is a dose and needs the full match (barracuda, #43)
     const dose =
@@ -591,7 +630,7 @@ export function guardAnswerDoses(
     if (
       !dose ||
       (REACH.test(s) && periods.length === 0 && !givesAnAmount(s, amounts.length)) ||
-      isTestStep(s, volumes.length, periods.length)
+      isTestStep(s, volumes.length, periods.length, raw, writtenNames)
     )
       continue;
     statements++;
@@ -609,6 +648,13 @@ export function guardAnswerDoses(
           f.volume === num(volumes[0]![1]!) &&
           f.period === periods[0]
       );
+    // the earlier product's dose: it has to be named in the sentence or in the one that leads to it, and nobody else may be
+    if (matches && onlyFor !== null) {
+      const lead = all[index - 1] ?? "";
+      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) ? [raw, lead] : [];
+      if (about.length === 0 || !about.every((text) => speaksOnlyOf(text, onlyFor)))
+        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+    }
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
   }

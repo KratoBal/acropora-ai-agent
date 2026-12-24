@@ -1168,7 +1168,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * empty catalogue.
      */
     // a question that names no product ("és mennyi az ára?") is answered from the product the customer asked about before (card c5c07674)
-    const { outcome: productSearch, fromEarlierQuestion, noPack } = await searchProductsForTurn(
+    const turnSearch = await searchProductsForTurn(
       message,
       history
         .slice(0, -1)
@@ -1176,7 +1176,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         .map((item) => item.content)
         .reverse()
     );
-    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack);
+    const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose } = turnSearch;
+    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined);
     /**
      * The same search, in the shape the surface reads.
      *
@@ -1268,7 +1269,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         answer: modelText,
         leftOut: doseTalkLeftOut,
         result: doseGuard
-      } = withoutDoseTalk(wholeText, outcomeForDoseGuard({ outcome: productSearch, fromEarlierQuestion }));
+      } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
       if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
       // runs nothing; `log` reports and leaves the answer; `enforce` replaces it.
