@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { UNKNOWN_VALUE_RULES } from "./product-context.js";
 import { readFileSync } from "node:fs";
 import { after, afterEach, before, describe, it } from "node:test";
 
@@ -345,6 +346,17 @@ describe("what a customer may see of the stock", () => {
       [0, 0, 1, "több", null].map((quantity) => ({ quantity, source: "acropora" }))
     );
     assert.equal(seen(null), null);
+  });
+  it("that it can be ordered with none in stock is passed on only as a plain yes", () => {
+    const hit = (extra: object) => (forCustomers({ ok: true, result: { hits: [{ ...AMIN, ...extra }] } }) as { result: { hits: object[] } }).result.hits[0]!;
+    assert.equal((hit({ orderableWhenOut: true }) as { orderableWhenOut?: unknown }).orderableWhenOut, true);
+    for (const extra of [{}, { orderableWhenOut: false }, { orderableWhenOut: "igen" }, { orderableWhenOut: null }]) assert.equal("orderableWhenOut" in hit(extra), false);
+  });
+  it("the model is told to say both, and to promise no date", () => {
+    const text = shopInstructions({} as Parameters<typeof shopInstructions>[0]);
+    assert.match(text, /ahol ott áll, ott a rendelhetőséget kimondhatod[\s\S]*`quantity` 0, mondd ki mindkettőt[\s\S]*Most nincs raktáron, de rendelhető\.[\s\S]*Ha nincs ott `orderableWhenOut`, a rendelhetőségről ne állíts semmit[\s\S]*ne ígérd/);
+    // the point it lifts, by its number: the general rule says the data does not speak of it
+    assert.match(UNKNOWN_VALUE_RULES, /^2\. [\s\S]*azt\s+se állítsd, hogy rendelhető/);
   });
   it("an outage stays an outage", () => {
     const outage = { ok: false as const, error: "product_search_unavailable" as const, detail: "timeout" };
