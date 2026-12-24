@@ -1,3 +1,5 @@
+import { ABBREVIATIONS } from "./glossary.js";
+
 /**
  * WHICH WORDS OF A PRODUCT'S NAME NAME THE PRODUCT (barracuda on #169; acrobot 80427). "ARKA pH mérő", "alga elleni szer" and "Nyos Nitrate+ nitrátpótló" also carry words any
  * sentence about measuring has, and a rule that took every word for the name stopped good answers ("Mérőfiolába ... a használati utasítás szerint").
@@ -114,11 +116,31 @@ export function hasNoSubjectOfItsOwn(sentence: string, names: readonly string[])
 }
 
 /**
+ * AN ABBREVIATION WRITTEN OUT, AS WE ASK THE MODEL TO: "az AMIN adagja SPS (Small Polyp Stony – kis polipú kőkorallok) esetén is ..." stopped the right dose in three of three
+ * answers (acrobot 80686, 2026-12-24). Only the bracket right after the abbreviation, and only when every word in it belongs to that one; anything else in it is read as before.
+ */
+const CORALS = "coral corals korall korallok korallokhoz koralloknal kokorall kokorallok kokoralloknal kemenykorall kemenykorallok polipu polipos poliposak";
+const WRITTEN_OUT = new Map(
+  [
+    ...ABBREVIATIONS.map(({ abbreviation, original, hungarian }) => [abbreviation, `${original} ${hungarian}`] as const),
+    ["SPS", `Small Polyp Stony Polyped kis apró ${CORALS}`] as const,
+    ["LPS", `Large Polyp Stony Polyped nagy ${CORALS}`] as const
+  ].map(([abbreviation, words]) => [abbreviation, new Set(fold(words).match(/[a-z]+/g))])
+);
+const withoutWrittenOut = (sentence: string): string =>
+  sentence.replace(/(?<!\p{L})(\p{Lu}{2,})(?:-\p{Ll}+)? ?\(([^()]*)\)/gu, (all, abbreviation: string, inside: string) => {
+    const own = WRITTEN_OUT.get(abbreviation);
+    const words = fold(inside).match(/[a-z0-9]+/g) ?? [];
+    return own !== undefined && words.length > 0 && words.every((word) => own.has(word)) ? all.slice(0, all.indexOf("(")) : all;
+  });
+
+/**
  * MAY A DOSE THAT IS KNOWN FOR ONE PRODUCT ONLY STAND IN THIS SENTENCE (acrobot 80427: the wrong product's dose is the dearest mistake)? Every word with a capital has to be
  * the product's own (any word of its name) or on the list above, so another product stops it without anybody knowing its name. A capital we do not know is a refusal too many.
  * It does not see another product in small letters, so the guard asks for `saysAnyOf`, or `hasNoSubjectOfItsOwn`, as well; "az AMIN és az energy adagja" is what the two together still let out.
  */
-export function speaksOnlyOf(sentence: string, names: readonly string[]): boolean {
+export function speaksOnlyOf(written: string, names: readonly string[]): boolean {
+  const sentence = withoutWrittenOut(written);
   if (ANOTHER.test(fold(sentence))) return false;
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
   return (sentence.match(/\p{L}+/gu) ?? []).every((word) => {

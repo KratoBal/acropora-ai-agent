@@ -284,16 +284,41 @@ const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
  * eat up, and every word of it is on this list: a product, a coral, a unit or a water volume is not.
  */
 const FEEDING =
-  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|felnott(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre)$/;
+  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|(?:felnott|kifejlett)(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre)$/;
 /** "megesznek", "elfogyasztanak" (stopped on 2026-12-24 with gpt-6.2-sol), "felfalnak". */
 const EATS_UP = /^(?:(?:meg|fel)esz(?:ik|nek|i)|(?:el)?fogyaszt(?:anak|jak|ja)|felfal(?:nak|jak|ja)?)$/;
 const FISH = /\bhal(?:ak|aknak|nak|at|akat)?\b/;
 /** `answer`: corals eat too, so a portion that does not say it is the fish's is one only where no coral and no found product is spoken of (barracuda on #175). */
-function isFeeding(s: string, answer: string, names: readonly string[]): boolean {
+function isFeeding(s: string, after: string, answer: string, names: readonly string[]): boolean {
   if (!FISH.test(s) && (/korall|polip|\b[sl]ps\b/.test(fold(answer)) || saysAnyOf(answer, names))) return false;
-  const words = s.match(/[a-z]+/g) ?? [];
-  return words.some((word) => EATS_UP.test(word)) && words.every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(s);
+  const ofFood = (text: string) => (text.match(/[a-z]+/g) ?? []).every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(text);
+  const eatsUp = (text: string) => (text.match(/[a-z]+/g) ?? []).some((word) => EATS_UP.test(word));
+  // "Kifejlett halaknak általában napi 1–2 kis adag elég; egyszerre csak annyit adj, amennyit ... elfogyasztanak": a semicolon parts them (acrobot 80716)
+  return ofFood(s) && (eatsUp(s) || (FISH.test(s) && eatsUp(after) && ofFood(after)));
 }
+/**
+ * ADVICE ABOUT DOSING WITH NO AMOUNT IN IT tells no dose: "más adag kell egy alacsony szint korrigálásához, mint a napi fogyás pótlásához" cost two of three good answers on calcium
+ * (acrobot 80686, 2026-12-24). EVERY WORD IS ON THIS LIST, and none of them is a number, a part, a comparison, a unit, a vessel or a time of the day. The other way round, a list
+ * of the amounts written in words, let 13 of 73 out when it was tried: "a napi adag egyharmada", "hatoda", "az egész tasak". A word we do not know is a refusal too many.
+ *
+ * AND IT MAY NOT POINT AT AN AMOUNT BESIDE IT: "Napi adag:" over "- egy kupak", and "Az Energyből öt cseppet adj a vízhez. Ez a napi adag." went out, because the guard reads each
+ * sentence alone (barracuda on #178). So it says what the dose depends on, and points at nothing; or it stands after a dose that was just confirmed, with nothing but such words
+ * between ("A termék címkéje az irányadó. Ne lépd túl a napi adagot."), and opens no list.
+ */
+const ADVICE = new RegExp(
+  `^(?:az?|es|vagy|de|hogy|ha|mert|is|mint|nem|ne|csak|pedig|majd|igy|ez|ezt|azt|ehhez|mas|mindig|soha|elobb|eloszor|altalaban|altalanos|nelkul|ki|be|meg|fix|napi|heti
+  |adag(?:ot|ja|jat|od|odat|okat?|olas[a-z]*)?|kell|szukseges|fugg|fuggoen|hatarozza|szabja|adja|allits|allitsd|hagyd|igazitsd|szamold|kerdezd|kerdezz|figyeld|latsz|tudjuk|tudom|megadni
+  |mer(?:es|ese|esi|esek|esed|essel|t|heto|j|d|ve|juk|ni)|alapjan|szerint|alatt|elott|utan|kozben|potold|potlas[a-z]*|fogyas[a-z]*|korrekcio[a-z]*|korrigal[a-z]*|csokkenest?|valtozast?|tartas[a-z]*
+  |alacsony|magas|megfelelo|stabil|tenyleges|aktualis|kivant|mert|fenntarto|pontos|gyartoi?|gyarto[a-z]*|forgalmazo[a-z]*|cimke[a-z]*|cimken|utmutato[a-z]*|ajanlas[a-z]*|keszitmeny[a-z]*|termek[a-z]*|tomenyseg[a-z]*
+  |(?:viz)?terfogat[a-z]*|akvarium(?:ban|od|odban|hoz|odhoz|tol|a)?|tengeri|korallos|korallok?|rendszer(?:ben|ed|edben)?|(?:kalcium|magnezium|jod|nitrat|foszfat|kh|nyomelem|karbonatkemenyseg)(?:ot|t|nak|szint[a-z]*)?|szint(?:et|je|tol|hez)?
+  |fokozatosan|ovatosan|lassan|kollega[a-z]*|kollegank|segit|ismerete|iranyado)$`.replace(/\s+/g, "")
+);
+/** "egy alacsony szint", "az egyszeri korrekciót": no count of the dose. "Lépd túl" is advice only with its "ne". */
+const NO_COUNT = /\bne lepd tul\b|\begy (?=(?:alacsony|magas|adott|konkret|megfelelo) szint)|\begyszeri (?=korrekcio)/g;
+const DEPENDS = /\b(?:fugg|fuggoen|hatarozza|szabja|mer(?:es|ese|esi|esek|esed|essel|heto|j|d|ve)|fogyas[a-z]*|mert (?:[a-z]+ )?(?:fogyas|szint|(?:kalcium|magnezium|jod|nitrat|foszfat|kh)szint)[a-z]*)\b/;
+const POINTS = /\b(?:ez|ezt|igy|ehhez)\b|:[\s*_]*$/;
+// "½" is no letter and no digit: nothing but letters and the marks of a sentence
+const isAdvice = (s: string): boolean => /^[a-z\s.,;:!?()"'„”–—-]*$/.test(s) && (s.replace(NO_COUNT, " ").match(/[a-z]+/g) ?? []).every((word) => ADVICE.test(word));
 const INTO_THE_WATER = /\b(?:akvarium(?:od)?ba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
@@ -643,6 +668,7 @@ export function guardAnswerDoses(
   const askedFor = askedForOf(outcome);
   let statements = 0;
   let before = "";
+  let afterDose = false;
   const all = sentences(answer, writtenNames);
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
   for (const [index, raw] of all.entries()) {
@@ -666,7 +692,10 @@ export function guardAnswerDoses(
     // leaves. Any amount, and any unit word next to a volume or a period, is a
     // dose statement (a pack's reach without a period aside), and it passes
     // only as a FULL, digit match below.
-    if (isFeeding(s, answer, writtenNames)) continue;
+    const advice = isAdvice(s);
+    const besideDose: boolean = afterDose && advice;
+    afterDose = besideDose;
+    if (isFeeding(s, plainOf(all[index + 1] ?? ""), answer, writtenNames)) continue;
     if (OTHER_UNIT.test(s) && (volumes.length > 0 || periods.length > 0))
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     const rest = s.replace(VOLUME, " ");
@@ -695,6 +724,8 @@ export function guardAnswerDoses(
       isTestStep(s, volumes.length, periods.length, raw, writtenNames)
     )
       continue;
+    // a dose we know for the day is not told as a weekly one either
+    if (advice && (besideDose ? !/:[\s*_]*$/.test(s) && !LIST_ITEM.test(all[index + 1] ?? "") : DEPENDS.test(s) && !POINTS.test(s)) && (facts.length === 0 || facts.some((f) => periods.every((period) => f.period === period)))) continue;
     statements++;
     if (facts.length === 0)
       return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: raw.trim() };
@@ -723,6 +754,7 @@ export function guardAnswerDoses(
     }
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+    afterDose = true;
   }
   return { ok: true, doseStatements: statements };
 }
