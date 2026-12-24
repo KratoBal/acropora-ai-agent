@@ -93,8 +93,8 @@ export const KNOWLEDGE_ANSWER_RULES = [
 /**
  * WHAT A NULL SAYS (Acropora OS card ec5ba51e). For a product the OS owns, the search sends null wherever it does not know the price or the
  * stock (no own price, variants at different prices, a variant no stocktake has counted), and 0 only where somebody has counted. Until now
- * no rule here named null, so a missing price could become a guess, and an unknown stock a "none left". A price written in a product's
- * description is not a price either: four of the test shop's 1497 descriptions hold an amount (2026-12-24), and nobody keeps them fresh.
+ * no rule here named null, so a missing price could become a guess, and an unknown stock a "none left". An amount written in a
+ * description is not the price field either: one coral's text says "1000Ft/fej" (the test shop, 2026-12-24), three others a delivery fee.
  */
 export const UNKNOWN_VALUE_RULES = [
   "2. A null azt jelenti, hogy NEM TUDJUK, akár az egész `price` vagy `stock` null, akár",
