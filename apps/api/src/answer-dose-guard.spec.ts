@@ -1053,4 +1053,17 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     ])
       stops(text, none);
   });
+
+  it("a part of a pack is an amount, a whole one says how far it reaches", () => {
+    const none: ProductSearchOutcome = { ok: true, result: { hits: [] } };
+    for (const text of [
+      "Fél üveg 100 literre.", "Fél üveg 100 literre elég.", "Adj hozzá negyed flakont.", "Másfél üveget minden este.", "Fél kupakkal 100 literenként: fél kupak 100 literre.",
+      "Egy üveget 1000 literhez.", "Két flakont önts az akváriumba.", "1 üveg 500 literre."
+    ])
+      stops(text, none);
+    for (const text of [
+      "Egy üveg 2000 literre elég.", "Egy flakon 10 000 literhez elegendő.", "Az üveg félig van.", "Fél üveg maradt.", "Két üveg van raktáron.", "Egy üveg ára 5 000 Ft."
+    ])
+      passes(text, none);
+  });
 });
