@@ -1018,4 +1018,21 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     ])
       passes(text, { ok: true, result: { hits: [] } });
   });
+
+  it("water taken for a measurement is no dose, water given to the tank is", () => {
+    const none: ProductSearchOutcome = { ok: true, result: { hits: [] } };
+    for (const text of [
+      "2. Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml).",
+      "Vegyél annyi akváriumvizet, amennyit a használati utasítás előír (5 ml).",
+      "Mérj ki 5 ml vízmintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül."
+    ])
+      passes(text, none);
+    for (const text of [
+      "Vegyél 5 ml-t, és öntsd az akváriumba.", "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), és öntsd az akváriumba.",
+      "Adj annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi mészvizet, amennyit az útmutató ír (pl. 200 ml).",
+      "Annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi ásványvizet, amennyit az útmutató ír (pl. 5 ml).",
+      "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), naponta.", "Adagolj annyi vizet, amennyit az útmutató ír (pl. 5 ml)."
+    ])
+      stops(text, none);
+  });
 });

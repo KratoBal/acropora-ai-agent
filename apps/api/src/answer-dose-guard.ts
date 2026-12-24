@@ -314,7 +314,7 @@ function sentences(text: string): string[] {
  * kémcső, and "tesztcső": "akváriumvizet a tesztcsőbe (pl. 5 vagy 10 ml)", acrobot 59095) match INSIDE a word too; the sample words stay whole words, and the syringe and the measuring cup stay off the list (they dose).
  */
 const TEST_VESSEL =
-  /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|mint(?:a|aba|ahoz|abol|at|aval|avetel\w*|aviz\w*)|vial\w*|cuvette\w*|test tube\w*|sample\w*|probe\w*)\b/;
+  /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|(?:[a-z]*viz)?mint(?:a|aba|ahoz|abol|at|aval|avetel\w*|aviz\w*)|vial\w*|cuvette\w*|test tube\w*|sample\w*|probe\w*)\b/;
 const AQUARIUM_TARGET =
   /\b(?:akvarium(?:ba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
 /**
@@ -327,6 +327,11 @@ const AQUARIUM_TARGET =
 const TEST_SAYS = /\bteszt\w*\s+(?:[a-z]+\s+)?(?:eloir|ir|ker)\w*/;
 // plain water or the aquarium's water only, as in WATER_VOLUME: "mészvizet" is Kalkwasser (barracuda on #135)
 const WATER_TAKEN = /\b(?:ro-?|ozmozis-?|desztillalt-?|csap|edes|tiszta|feltolto-?|akvarium|tenger|minta)?vizet\b/;
+/**
+ * AND THE LEAFLET SAYS IT AS WELL AS THE TEST (acrobot 80348): "Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml)" cost a 3700-character answer
+ * on measuring nitrate. The leaflet may be an additive's, so the sentence has to say that it is the WATER's amount: "annyi vizet, amennyit az útmutató ír".
+ */
+const LEAFLET_SAYS_WATER = /\bannyi (?:akvarium|tenger|minta)?vizet,? amennyit (?:az? )?(?:[a-z]+ )?(?:utmutato|leiras|utasitas|tajekoztato)\w* (?:ir|eloir|ker|megad|mond)\b/;
 /**
  * ANY TARGET THAT IS NOT A VESSEL MAKES THE AMOUNT A DOSE (ai-doseguard-tesztlepes-celpont-20261123; barracuda on #136, acrobot 59240): the target
  * list above is closed, and every place missing from it leaked through the test-step exception ("Tegyél 5 ml-t a fiolából a refugiumba /
@@ -347,7 +352,7 @@ const TARGET_WORD = /\b(?:[a-z]{3,}|[a-z0-9]+-)(?:ba|be|ra|re|hoz|hez)\b|\b(?:in
 const namesOtherTarget = (s: string) => [...s.matchAll(TARGET_WORD)].some((m) => !TEST_VESSEL.test(m[0]));
 const isTestStep = (s: string, volumes: number, periods: number) =>
   (TEST_VESSEL.test(s) ||
-    (TEST_SAYS.test(s) && WATER_TAKEN.test(s) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
+    (((TEST_SAYS.test(s) && WATER_TAKEN.test(s)) || LEAFLET_SAYS_WATER.test(s)) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
   volumes === 0 &&
   periods === 0 &&
   !AQUARIUM_TARGET.test(s) &&
