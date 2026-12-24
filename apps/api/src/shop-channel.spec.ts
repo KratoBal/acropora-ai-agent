@@ -707,6 +707,12 @@ describe("the products an answer is about", () => {
       assert.deepEqual(of([...amino, min50, mins[0]!], answer), cards, answer);
     const rx = ["Blue Life Flatworm Rx 30ml - laposféreg elleni szer", "Blue Life - Coral Curry koralltáp 8g", "Blue life - Aiptasia Rx 15ml - üvegrózsa elleni szer"];
     assert.deepEqual(of(rx, "Laposféreg ellen a **Blue Life Flatworm Rx** való, a 30 ml-es 9 000 Ft."), [rx[0]]);
+    // the three foods of the test AI's answer (2026-12-24): as many cards as products
+    const foods = ["Blue Life - Coral Curry koralltáp 8g", "Polyp Lab - Reef Roids 37 g - prémium koralltáp", "Polyp Lab - Reef Roids 75 g - prémium koralltáp", "Aquaforest Growth Boost 35g -koralltáp"];
+    for (const curry of ["Blue Life Coral Curry koralltáp 8 g", "Blue Life Coral Curry 8 g"])
+      assert.deepEqual(of(foods, `- **Polyp Lab Reef Roids 37 g – 13 000 Ft:** planktonkeverék.\n- **${curry} – 5 000 Ft:** por.\n- **Aquaforest Growth Boost 35 g – 4 100 Ft:** dúsított koralltáp.`), [foods[0], foods[1], foods[3]], curry);
+    // a maker and the kind name no product
+    assert.deepEqual(of(["Nyos koralltáp 50ml", "Nyos Coral Nectar - koralltáp 50ml"], "A Nyos 50 ml-es szere 8 000 Ft."), []);
     // no size, or one we did not find: no card
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix jó választás."), []);
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix 250 ml-es kiszerelése nincs a boltban."), []);

@@ -368,7 +368,8 @@ const ONLY_A_MAKER = new Set(["acropora", "ai", "blue life", "blue life usa", "p
  * cut to "Fauna Marin", so its card stood under the price of the AMIN (murena, 2026-12-24). So the parts are taken until one says the product.
  */
 const shortPart = (name: string): string => {
-  const parts = name.split(/\s+[-–]\s+/);
+  // "Aquaforest Growth Boost 35g -koralltáp" too: with no space after the dash its card was missing beside two others (the test AI, 2026-12-24)
+  const parts = name.split(/\s+[-–]\s*/);
   const says = parts.findIndex((_, index) => {
     const words = parts.slice(0, index + 1).join(" ");
     return wordsButTheMakers(words) !== null && !ONLY_A_MAKER.has(plain(words));
@@ -384,20 +385,24 @@ const shortName = (name: string): string => plain(shortPart(name));
  * the second one is the second's: "a Min S és az 50 ml-es AF Amino Mix" (barracuda on #187).
  */
 function saidByTheirSize(answer: string, names: readonly string[]): string[] {
-  const text = ` ${answer.split(/[.!?;:](?=[\s*])|\n/).map((part) => part.replace(/,(?!\d)/g, " , ").split(" , ").map(withDecimals).join(" , ")).join(" | ")} `;
-  const lines = names.map((name) => plain(lineName(shortPart(name))));
+  const text = withoutKind(` ${answer.split(/[.!?;:](?=[\s*])|\n/).map((part) => part.replace(/,(?!\d)/g, " , ").split(" , ").map(withDecimals).join(" , ")).join(" | ")} `);
+  const lines = names.map((name) => {
+    const line = plain(lineName(shortPart(name)));
+    const bare = withoutKind(` ${line} `).trim();
+    return wordsButTheMakers(bare) !== null && !ONLY_A_MAKER.has(bare) ? bare : line;
+  });
   const starts = [...new Set(lines)].flatMap((line) => (line ? [...text.matchAll(new RegExp(` ${line.replace(/\+/g, "\\+")}(?= )`, "g"))].map(({ index }) => ({ line, index })) : []));
   // the longer name is the one said where two begin at the same place
   const isInside = (one: (typeof starts)[number]) => starts.some((other) => other.line.length > one.line.length && other.index <= one.index && one.index < other.index + other.line.length);
   const mentions = starts.filter((one) => !isInside(one)).sort((a, b) => a.index - b.index);
   const sizes = names.map((name) => amountsIn(withDecimals(name)));
   // where another product stands with its full name, its beginning is not this one's name
-  const inFull = names.filter((name) => text.includes(` ${withDecimals(name)} `));
+  const inFull = names.filter((name) => text.includes(withoutKind(` ${withDecimals(name)} `)));
   return names.filter((_, index) => {
     // the same pack twice, one of them near its expiry at another price: the size does not tell which
     const own = sizes[index]!.filter((size) => !names.some((_, other) => other !== index && lines[other] === lines[index] && sizes[other]!.includes(size)));
     return mentions.some(({ line, index: from }, at) => {
-      if (line !== lines[index] || inFull.some((name) => name !== names[index] && text.startsWith(` ${withDecimals(name)} `, from))) return false;
+      if (line !== lines[index] || inFull.some((name) => name !== names[index] && text.startsWith(withoutKind(` ${withDecimals(name)} `), from))) return false;
       const next = mentions.slice(at + 1).find((other) => other.line !== line);
       const sentence = text.lastIndexOf("|", from) + 1;
       const isFirst = !mentions.slice(0, at).some((other) => other.index >= sentence);
@@ -407,6 +412,8 @@ function saidByTheirSize(answer: string, names: readonly string[]): string[] {
     });
   });
 }
+/** "Blue Life - Coral Curry koralltáp 8g" is told as "Blue Life Coral Curry 8 g": the word that only says what kind of thing it is may be left out, on either side. */
+const withoutKind = (text: string): string => text.replace(/ (?:koralltap|haltap|haleledel|eleseg)(?= )/g, "");
 /** "az 50 ml-es" with the next name right after it; the ending has a word of its own, or it would read like "és". */
 const OF_THE_NEXT = / \d+(?:d\d+)?(?:kg|gr?|ml|l) sizeending$/;
 /** Plain, with "7,5 kg" as one word: "7d5kg". */
