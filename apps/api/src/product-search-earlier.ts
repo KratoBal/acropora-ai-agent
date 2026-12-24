@@ -1,5 +1,6 @@
+import { PRODUCT_NOUN } from "./answer-dose-guard.js";
 import { classifyProductContext } from "./product-context.js";
-import { isPackOf, isSameProduct, lineName, sizesOf, withoutSizes } from "./product-pack.js";
+import { isPackOf, isSameProduct, lineName, lineOf, sizesOf, withoutSizes } from "./product-pack.js";
 import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -188,6 +189,8 @@ export interface TurnSearch {
   dose?: { value: string; names: string[] };
   /** A follow-up whose own hits share only a part of its words ("És SPS korallokhoz mennyi kell?" finds a coral food after the AMIN): their doses are not its answer. */
   withoutDoses?: true;
+  /** The earlier question fits several products, and only this one has the asked pack: the answer has to say which it is. */
+  packOfOne?: true;
 }
 
 const onlyHits = (outcome: ProductSearchOutcome, keep: (name: string) => boolean): ProductSearchOutcome => {
@@ -237,33 +240,77 @@ export async function searchProductsForTurn(
     }
     const packs = await otherPacks(found, question, packAsked, search);
     if (packs === null) return { ...nothing, noPack: "unclear" };
-    if (classifyProductContext(packs) === "empty") return { ...nothing, noPack: "missing" };
-    return { outcome: packs, fromEarlierQuestion: asks !== "pack" && packs.ok };
+    const { outcome: pack, oneOf } = packs;
+    if (classifyProductContext(pack) === "empty") return { ...nothing, noPack: "missing" };
+    return { outcome: pack, fromEarlierQuestion: asks !== "pack" && pack.ok, ...(oneOf ? { withoutDoses: true, packOfOne: true } : {}) };
   }
   return nothing;
 }
 
-/** The hits the question can mean, when they are all packs of one product; null when they are not. */
-function productMeant(question: string, names: readonly string[]): string[] | null {
+/** Does the question say the whole name of the product? "Bio S" does it for the Bio S, and not for the Pro Bio S. The "a" of "Ion-X A" is an article unless it is a capital inside. */
+const saysWholeName = (question: string, name: string): boolean =>
+  [...lineOf(name)].every((word) =>
+    word === "a" ? /\sA(?![\p{L}\d])/u.test(question) : word === "plus" ? /\p{L}\+|\bplus/iu.test(question) : wordsOf(question).some((asked) => isWordOf([word], asked))
+  );
+
+/**
+ * The hits the question can mean, one list for each product (its packs count as one). The names that hold every word of it, and of those the one whose whole name it says; only these can be several. When no
+ * name holds them all, the hits count only if they are one product and the word they lack is a KIND of product ("Aquaforest Energy koralltáp"): the search reads the descriptions
+ * too, and after "Trace 1" and "Cink" it had found the Trace 2 and the ONE4REEF alone, so the other pack's price was theirs (measured 2026-12-24 with the shop's catalogue).
+ */
+function productsMeant(question: string, names: readonly string[]): string[][] {
   // "Reef Salt" may mean "Reef Salt+" too, but not the other way round
   const plus = /\p{L}\+/u;
   const fitting = names.filter((name) => asksOnlyAbout(question, [name]) && (!plus.test(question) || plus.test(name)));
-  const meant = fitting.length > 0 ? fitting : [...names];
-  return meant.length > 0 && meant.every((name) => isSameProduct(meant[0]!, name)) ? meant : null;
+  const whole = fitting.filter((name) => saysWholeName(question, name));
+  const meant = whole.length > 0 ? whole : fitting;
+  const products: string[][] = [];
+  for (const name of meant.length > 0 ? meant : names) {
+    const same = products.find(([first]) => isSameProduct(first!, name));
+    if (same) same.push(name);
+    else products.push([name]);
+  }
+  if (meant.length > 0) return products;
+  const lacks = wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word) && !word.startsWith("kiszerel") && !PACK_WORDS.has(word) && !names.some((name) => isWordOf(wordsOf(name), word)));
+  return products.length === 1 && lacks.every((word) => PRODUCT_NOUN.test(word)) ? products : [];
+}
+/** The hits the question can mean, when they are all packs of one product; null when they are not. */
+function productMeant(question: string, names: readonly string[]): string[] | null {
+  const products = productsMeant(question, names);
+  return products.length === 1 ? products[0]! : null;
 }
 
+/** So many products are searched for the asked pack when the earlier question fits several. */
+const PRODUCTS_TRIED = 3;
 /**
  * The asked pack of the product the earlier question was about: among what that question found, or by the product's name without its size. NULL WHEN IT FITS SEVERAL
  * PRODUCTS (barracuda, #167): the first hit was taken then, so after "Milyen koralltápot ajánlasz?" the litre pack of whichever stood first came, with its dose.
+ *
+ * UNLESS ONLY ONE OF THEM HAS THAT SIZE (card 2ff265ed): "Aquaforest Reef Salt 22kg" is the Reef Salt and the Reef Salt+ too, and "És a 25 kg-os?" found nothing in nine of nine
+ * answers, though only one of the two has a 25 kg pack. `oneOf` says that it was chosen so. A plus the customer did not say is not chosen for them.
  */
-async function otherPacks(found: ProductSearchOutcome, question: string, packAsked: string, search: typeof searchProducts): Promise<ProductSearchOutcome | null> {
-  const names = hitNames(found);
-  const base = productMeant(question, names)?.[0];
-  if (base === undefined) return null;
+async function otherPacks(
+  found: ProductSearchOutcome,
+  question: string,
+  packAsked: string,
+  search: typeof searchProducts
+): Promise<{ outcome: ProductSearchOutcome; oneOf?: true } | null> {
+  const products = productsMeant(question, hitNames(found));
   const sizes = sizesOf(plainOf(packAsked));
-  const isAsked = (name: string): boolean => isPackOf(base, name, sizes);
-  const here = onlyHits(found, isAsked);
-  // without a size every pack is asked for, and the earlier question may have found only some of them
-  if (sizes.size > 0 && classifyProductContext(here) === "hits") return here;
-  return onlyHits(await search({ query: lineName(base) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS }), isAsked);
+  const ofProduct = (base: string) => (name: string) => isPackOf(base, name, sizes);
+  const bySearch = async (base: string) => onlyHits(await search({ query: lineName(base) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS }), ofProduct(base));
+  if (products.length === 1) {
+    const base = products[0]![0]!;
+    const here = onlyHits(found, ofProduct(base));
+    // without a size every pack is asked for, and the earlier question may have found only some of them
+    return { outcome: sizes.size > 0 && classifyProductContext(here) === "hits" ? here : await bySearch(base) };
+  }
+  if (products.length === 0 || products.length > PRODUCTS_TRIED || sizes.size === 0) return null;
+  const packs = await Promise.all(products.map(([base]) => bySearch(base!)));
+  const failed = packs.find((pack) => !pack.ok);
+  if (failed) return { outcome: failed };
+  const having = packs.filter((pack) => classifyProductContext(pack) === "hits");
+  if (having.length === 0) return { outcome: packs[0]! };
+  const plus = /\p{L}\+/u;
+  return having.length === 1 && (plus.test(question) || !hitNames(having[0]!).some((name) => plus.test(name))) ? { outcome: having[0]!, oneOf: true } : null;
 }

@@ -79,9 +79,17 @@ export const MISSING_PACK_INSTRUCTIONS = [
 ].join("\n");
 
 /** They ask for another pack, and what they asked before fits several products (barracuda, #167). "We did not find it" would not be true here: nothing was searched. */
+export const PACK_OF_ONE_RULES = [
+  "A vásárló az előbb kérdezett termék MÁSIK KISZERELÉSÉT kérdezi. Az előző kérdésére több",
+  "különböző termék is illik, és a kért kiszerelést ezek közül CSAK az alábbiból találtuk.",
+  "",
+  "- Az első mondatban a blokkban álló TELJES NEVÉN nevezd meg a terméket, hogy a vásárló",
+  "  lássa, melyikről beszélsz.",
+  "- Adagot ne mondj."
+].join("\n");
 export const UNCLEAR_PACK_INSTRUCTIONS = [
   "A vásárló egy MÁSIK KISZERELÉST kérdez, de az előző kérdésére TÖBB KÜLÖNBÖZŐ TERMÉK is",
-  "illik, ezért nem tudjuk, melyiknek a kiszerelésére gondol. Nem kerestünk rá.",
+  "illik, ezért nem tudjuk, melyiknek a kiszerelésére gondol.",
   "",
   "- Kérdezd meg, melyik termékre gondol. Ha ebben a beszélgetésben már megneveztél több",
   "  szóba jövő terméket, sorold fel a nevüket, hogy választhasson.",
@@ -238,7 +246,8 @@ export function productContextInstructions(
   outcome: ProductSearchOutcome,
   fromEarlierQuestion = false,
   noPack?: "missing" | "unclear",
-  tellsDose = false
+  tellsDose = false,
+  packOfOne = false
 ): string {
   const state = classifyProductContext(outcome);
 
@@ -256,6 +265,7 @@ export function productContextInstructions(
     return noPack === "missing" ? MISSING_PACK_INSTRUCTIONS : noPack === "unclear" ? UNCLEAR_PACK_INSTRUCTIONS : EMPTY_RESULT_INSTRUCTIONS;
 
   return [
+    ...(packOfOne ? [PACK_OF_ONE_RULES, ""] : []),
     ...(fromEarlierQuestion ? [tellsDose ? EARLIER_QUESTION_RULES.replace(NO_EARLIER_DOSE, EARLIER_DOSE_RULE) : EARLIER_QUESTION_RULES, ""] : []),
     fromEarlierQuestion
       ? "Az alábbi adatblokk a saját katalógusunkból való, a korábbi kérdésre keresve."

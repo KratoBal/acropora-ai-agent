@@ -1176,8 +1176,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         .map((item) => item.content)
         .reverse()
     );
-    const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose } = turnSearch;
-    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined);
+    const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose, packOfOne } = turnSearch;
+    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined, packOfOne);
     /**
      * The same search, in the shape the surface reads.
      *
