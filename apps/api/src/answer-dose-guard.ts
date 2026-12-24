@@ -260,6 +260,14 @@ const markSeriesNames = (raw: string) =>
  */
 const REACH =
   /\b(?:bottles?|flasche|flakon\w*|uveg\w*|kiszereles\w*|tartalom|inhalt|contents?)\b/;
+/**
+ * THE PACK'S NOUN DOES NOT EXCUSE AN AMOUNT THAT IS GIVEN (found on 2026-12-24 while measuring t-20261224-ai-adagor-hamis): "Adj 5 ml-t 100 literre, a flakont rázd
+ * fel" and "Tegyél 5 ml-t az akváriumba a flakonból" left, because the sentence has no period and names the bottle. An amount beside a dosing verb, the aquarium as
+ * its target, or a rate ("5 ml 100 literre", "5 ml / 100 l") is a dose whatever else the sentence names. "Az 500 ml-es flakon 10 000 literhez elegendő" stays a reach.
+ * "Az árát nem látom a rendszerben" is the shop's system, not the aquarium, and "adagolókupak" is a device.
+ */
+const RATE = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)(?:-?t)?\\s*(?:\\/\\s*\\d|(?:[a-z]+\\s+)?${NUM}\\s*(?:l|liter)-?(?:re|enkent)\\b)`);
+const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
  * MARKDOWN EMPHASIS IS NO TEXT (ai-doseguard-negyedik-kor-20261123; acrobot 59095): "egy hétre: 2 × 7 = **14 liter**" kept its "2" as a bare count
@@ -306,7 +314,16 @@ function sentences(text: string): string[] {
  * kémcső, and "tesztcső": "akváriumvizet a tesztcsőbe (pl. 5 vagy 10 ml)", acrobot 59095) match INSIDE a word too; the sample words stay whole words, and the syringe and the measuring cup stay off the list (they dose).
  */
 const TEST_VESSEL =
-  /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|mint(?:a|aba|ahoz|abol|at|aval|avetel\w*|aviz\w*)|vial\w*|cuvette\w*|test tube\w*|sample\w*|probe\w*)\b/;
+  /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|(?:[a-z]*viz)?mint(?:a|aba|ahoz|abol|at|aval|avetel\w*|aviz\w*)|vial\w*|cuvette\w*|test tube\w*|sample\w*|probe\w*)\b/;
+/**
+ * THE SAMPLE EXCUSES ITS OWN AMOUNT ONLY (barracuda on #168): "A minta alapján adj 5 ml-t", "Vízmintavétel után adj 10 csepp Energyt" named it as the reason or the time,
+ * and an invented dose left. So the amount is the sample's ("5 ml vízmintát"), alone in its sentence, or it goes INTO it ("a mintához cseppents 5 cseppet"). A vessel
+ * is not a reason: it stays as it was.
+ */
+const VESSEL = /\b(?:[a-z]*(?:fiol|kuvett|kemcso|tesztcso)\w*|vial\w*|cuvette\w*|test tube\w*)\b/;
+const INTO_SAMPLE = /\b(?:[a-z]*viz)?minta(?:viz)?(?:ba|hoz|be|hez)\b|\b(?:into|to) (?:the |your |a )?(?:water )?(?:sample|probe)\b/;
+const SAMPLE_AMOUNT = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)\\s+(?:of (?:the |your )?)?(?:[a-z]*viz ?|water |akvariumi |tiszta )?(?:minta(?:t|viz(?:et)?)?|samples?|probe)\\b`);
+const measuresTheSample = (s: string) => VESSEL.test(s) || INTO_SAMPLE.test(s) || (SAMPLE_AMOUNT.test(s) && [...s.matchAll(AMOUNT)].length === 1);
 const AQUARIUM_TARGET =
   /\b(?:akvarium(?:ba|ban|hoz|ra)|medence(?:be|ben|hez|re)|rendszer(?:be|ben|hez)|sz?ump(?:ba|ban|hoz)|tartaly(?:ba|ban)|tank(?:ba|ban)|viz(?:be|hez)|aramlas\w*ba|technik\w*(?:ba|ban)|(?:into|to|in) (?:the |your )?(?:tank|aquarium|system|sump|water|flow))\b/;
 /**
@@ -319,6 +336,17 @@ const AQUARIUM_TARGET =
 const TEST_SAYS = /\bteszt\w*\s+(?:[a-z]+\s+)?(?:eloir|ir|ker)\w*/;
 // plain water or the aquarium's water only, as in WATER_VOLUME: "mészvizet" is Kalkwasser (barracuda on #135)
 const WATER_TAKEN = /\b(?:ro-?|ozmozis-?|desztillalt-?|csap|edes|tiszta|feltolto-?|akvarium|tenger|minta)?vizet\b/;
+/**
+ * AND THE LEAFLET SAYS IT AS WELL AS THE TEST (acrobot 80348): "Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml)" cost a 3700-character answer
+ * on measuring nitrate. The leaflet may be an additive's, so the sentence has to say that it is the WATER's amount, in the bracket right after it, and end there:
+ * "... és keverj el benne 10 ml AMIN-t", "... (pl. 5 ml), és locsold a korallok fölé" say another thing (barracuda on #168).
+ */
+const LEAFLET_SAYS_WATER =
+  /^(.*)\bannyi (?:akvarium|tenger|minta)?vizet,? amennyit (?:az? )?(?:[a-z]+ )?(?:utmutato|leiras|utasitas|tajekoztato)\w* (?:ir|eloir|ker|megad|mond) ?\((?:pl\.?|peldaul|kb\.?)? ?\d+(?:[.,]\d+)?(?: ?ml)?(?: ?(?:vagy|-|\u2013) ?\d+(?:[.,]\d+)?)? ?ml\)[\s:]*$/;
+const waterTheLeafletSays = (s: string): boolean => {
+  const before = LEAFLET_SAYS_WATER.exec(s)?.[1];
+  return before !== undefined && !/\d/.test(before) && !UNIT_WORD.test(before);
+};
 /**
  * ANY TARGET THAT IS NOT A VESSEL MAKES THE AMOUNT A DOSE (ai-doseguard-tesztlepes-celpont-20261123; barracuda on #136, acrobot 59240): the target
  * list above is closed, and every place missing from it leaked through the test-step exception ("Tegyél 5 ml-t a fiolából a refugiumba /
@@ -338,8 +366,8 @@ const WATER_TAKEN = /\b(?:ro-?|ozmozis-?|desztillalt-?|csap|edes|tiszta|feltolto
 const TARGET_WORD = /\b(?:[a-z]{3,}|[a-z0-9]+-)(?:ba|be|ra|re|hoz|hez)\b|\b(?:into|to)\s+(?:(?:the|your|a)\s+)?[a-z]+/g;
 const namesOtherTarget = (s: string) => [...s.matchAll(TARGET_WORD)].some((m) => !TEST_VESSEL.test(m[0]));
 const isTestStep = (s: string, volumes: number, periods: number) =>
-  (TEST_VESSEL.test(s) ||
-    (TEST_SAYS.test(s) && WATER_TAKEN.test(s) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
+  (measuresTheSample(s) ||
+    (((TEST_SAYS.test(s) && WATER_TAKEN.test(s)) || waterTheLeafletSays(s)) && !DOSING_VERB.test(s) && !ADDITIVE.test(s))) &&
   volumes === 0 &&
   periods === 0 &&
   !AQUARIUM_TARGET.test(s) &&
@@ -364,7 +392,7 @@ const isTestStep = (s: string, volumes: number, periods: number) =>
  * The other exception is the dose heading, "<name 1000 ml> adagolása: 0,5 ml / 100 liter / nap": the amount after it passes only with its own full match to
  * the catalogue. Nothing else may stand between the two ("Energy 50 ml és AMIN 0,5 ml naponta 100 literre" would lend the first one the second one's dose).
  */
-const SIZE = `(\\d+(?:[.,]\\d+)?)\\s*(ml|csepp\\w*|drops?|g|gramm?|kg)`;
+const SIZE = `(?:(\\d+)\\s*[x\u00d7]\\s*)?(\\d+(?:[.,]\\d+)?)\\s*(ml|csepp\\w*|drops?|g|gramm?|kg)`;
 const SIZE_END = "(?![a-z0-9])(?!-?(?:[aeo]?t|nyi|b[ao]l|b[eo]l|r[ae]|v[ae]l|mal|mel|enkent)\\b)";
 /** "db" is a sale word only beside the product ("3 db van", "2 db § ..."): "10 darab korallhoz § ..." counts the corals. */
 const SALE = /\b(?:ar(?:a(?:t|rol|val|nak|ra|ban)?|ai\w*|on|ban|rol|ak|at|u)?|ft|forint\w*|huf|keszlet\w*|raktar\w*|(?:db|darab)(?=\s*(?:\u00a7|van\b|[.!?)]|$))|rendelhet\w*|kaphat\w*|kiszereles\w*|kategoria\w*|elerheto\w*|cikkszam\w*|nev|melyikre gondol\w*|prices?|stock)\b/;
@@ -399,6 +427,29 @@ function saysWhatItIs(masked: string): boolean {
   const end = noun.index + noun[0].length;
   return !GIVEN_TO.test(phrase.slice(0, end)) && !NOT_BESIDE.test(phrase.slice(end));
 }
+/**
+ * "... EGY KORALLTÁP, FŐLEG SPS-EK SZÍNEZÉSÉRE HASZNÁLJÁK, ..." (t-20261224-ai-adagor-hamis): what the product is used FOR, which `HOW_MUCH` read as "use it" (after
+ * `fold` the two are one word). Only in a sentence that says what the product is, only as the end of its clause, and only when EVERY word since the product's noun is
+ * on this list of animals, purposes and joining words. A first version named what may not stand there, and "másfél köbméterhez", "egyben", "húsz korallhoz" passed.
+ */
+const DESCRIBES =
+  /^(?:foleg|elsosorban|leginkabb|jellemzoen|altalaban|kifejezetten|az?|es|is|de|vagy|mas|egyeb|ami(?:t|ket)?|amely(?:et|eket)?|sps|lps|(?:kemeny|lagy|puha)?korall(?:ok|oknak|oknal|okhoz)?|kemeny|lagy|puha|gerinctelen(?:ek|eknel|ekhez)?|hal(?:ak|aknal|akhoz)?|tengeri|ek(?:nel|hez|re)?|(?:szin|szinek)(?:ezesere|erositesere|enek)?|szinezodes(?:enek|ere)?|taplalasara|etetesere|novekedes(?:enek|ere)?|kondicio(?:janak|jara)?|javitasara|erositesere|tamogatasara|kiegeszitesere|kihegyezve|altalanos|jo|jobb|elenk)$/;
+/** And after it: what is in the product, or the purpose. "... használják, 10 korallra", "de nagy tankhoz a dupláját" and "havi rendszerességgel" are none (barracuda on #168). */
+const DESCRIBES_AFTER =
+  /^(?:es|is|valamint|illetve|benne|omega|zsirsavakkal|vitaminokkal|aminosavakkal|asvanyi|anyagokkal|asvanyokkal|nyomelemekkel|feherjekkel|enzimekkel|(?:zoo|fito)?plankton(?:nal)?|algaval|kivonat(?:tal|okkal)|szinezes|kondicio|kondiciojavitas|novekedes|taplalas|javitas|erosites|celjabol|celjara)$/;
+function withoutUsedFor(masked: string): string {
+  const phrase = DEFINITION.exec(masked);
+  if (phrase === null || !saysWhatItIs(masked)) return masked;
+  const noun = PRODUCT_NOUN.exec(phrase[1]!)!;
+  const end = phrase.index + phrase[0].length - phrase[1]!.length + noun.index + noun[0].length;
+  const used = /\bhasznaljak(?=\s*(?:[,)]|$))/.exec(masked.slice(end));
+  if (used === null) return masked;
+  const purpose = masked.slice(end, end + used.index);
+  const tail = masked.slice(end + used.index + used[0].length);
+  const every = (text: string, known: RegExp) => (text.match(/[a-z0-9]+/g) ?? []).every((word) => known.test(word));
+  const told = every(purpose, DESCRIBES) && every(tail.replace(/\bomega-3(?:[/-]6)?(?:[/-]9)?\b/g, "omega"), DESCRIBES_AFTER);
+  return told ? masked.slice(0, end) + purpose + tail : masked;
+}
 const speaksOfDose = (text: string) => DOSING_VERB.test(text) || HOW_MUCH.test(text) || timedOrPerVolume(text);
 
 function hitNamesOf(outcome: ProductSearchOutcome): string[] {
@@ -430,10 +481,12 @@ function withoutPackSizes(
       masked = masked.replace(new RegExp(`(?<![a-z0-9])${parts.join("\\s+")}${SIZE_END}`, "g"), "\u00a7");
     const words = [...new Set(name.match(/[a-z]{3,}/g) ?? [])];
     if (words.length === 0) continue;
-    for (const [, value, unit] of name.matchAll(new RegExp(SIZE, "g"))) {
-      const size = `${escaped(value!).replace(/\\[.]|,/, "[.,]")}\\s*${unit}`;
+    // "1+2+3+" between the name's word and its size is the name's too; a bare number is not enough
+    const own = [...words, ...name.split(/\s+/).filter((part) => /^\d+\+[\d+]*$/.test(part)).map(escaped)];
+    for (const [, times, value, unit] of name.matchAll(new RegExp(SIZE, "g"))) {
+      const size = `${times ? `(?:${times}\\s*[x\u00d7]\\s*)?` : ""}${escaped(value!).replace(/\\[.]|,/, "[.,]")}\\s*${unit}`;
       masked = masked.replace(
-        new RegExp(`(?:(?:(?<![a-z])(?:${words.join("|")})[\\s,/()\u2013-]*)+|(?:\u00a7[\\s,/()\u2013-]*(?:(?:es|vagy)\\s+)?))${size}${SIZE_END}`, "g"),
+        new RegExp(`(?:(?<![a-z])(?:${words.join("|")})[\\s,/()\u2013-]*(?:(?<![a-z])(?:${own.join("|")})[\\s,/()\u2013-]*)*|(?:\u00a7[\\s,/()\u2013-]*(?:(?:es|vagy)\\s+)?))${size}${SIZE_END}`, "g"),
         "\u00a7"
       );
     }
@@ -447,7 +500,7 @@ function withoutPackSizes(
     const heading = DOSE_HEADING.test(upTo) && !/\b(?:es|plusz|illetve|meg)\b/.test(upTo) && !timedOrPerVolume(upTo);
     return heading && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
   }
-  if (DOSING_VERB.test(masked) || HOW_MUCH.test(masked)) return sentence;
+  if (DOSING_VERB.test(masked) || HOW_MUCH.test(withoutUsedFor(masked))) return sentence;
   const withoutTanks = masked.replace(TANK_OR_FLOW, " ");
   if (saysWhatItIs(masked) && !(INTO.test(masked) && withoutTanks !== masked))
     return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;
@@ -537,7 +590,7 @@ export function guardAnswerDoses(
       (UNIT_WORD.test(s.replace(EQUIPMENT_PUMP, " ")) && (volumes.length > 0 || periods.length > 0));
     if (
       !dose ||
-      (REACH.test(s) && periods.length === 0) ||
+      (REACH.test(s) && periods.length === 0 && !givesAnAmount(s, amounts.length)) ||
       isTestStep(s, volumes.length, periods.length)
     )
       continue;
@@ -560,4 +613,52 @@ export function guardAnswerDoses(
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
   }
   return { ok: true, doseStatements: statements };
+}
+
+/**
+ * WHAT MAY BE LEFT OUT, AND NOTHING ELSE (barracuda on #168): where the dose comes from, and the offer to count. A first version left out whatever named no amount, and
+ * with it went "Garnélás akváriumban a napi adagot tilos beadni" and "naponta tizenöt cseppet", while the dose stayed. So every word has to be on the list: a warning, a
+ * condition or an amount in words is not, and then the whole answer goes as before.
+ */
+const SAYS_WHERE_FROM =
+  /^(?:ezt|ez|az?|adag(?:ot|olast)?|dozis(?:t|kent)?|erteket|gyarto(?:i)?|gyartoja|forgalmazo(?:i)?|termek|adatai|adatlapja|ajanlasa|oldala|cimkeje|alapjan|szerint|mondom|mondtam|irom|irtam|adom|adtam|adjuk|meg|fix|napi|heti|es)$/;
+const OFFERS_TO_COUNT =
+  /^(?:ha|szeretned|szeretnel|megirod|megirhatod|megadod|megmondod|leirod|ird|irj|meg|mekkora|hany|literes|az?|akvariumod|rendszered|medenced|netto|viz|terfogata(?:t)?|vizterfogata(?:t)?|merete(?:t)?|es|akkor|szivesen|segitek|kiszamolom|kiszamolni|kiszamoljuk|hogy|ez|mennyi|ml|napi|heti|adagot|adag|jelent)$/;
+function isDoseTalk(sentence: string): boolean {
+  const plain = fold(sentence).replace(EMPHASIS, "").replace(LIST_MARKER, "").replace(/\bnem kell hozza kulon meres\b/, " ");
+  const words = plain.match(/[a-z0-9]+/g) ?? [];
+  const every = (known: RegExp) => words.every((word) => known.test(word));
+  return (every(SAYS_WHERE_FROM) && /\b(?:gyarto|forgalmazo)/.test(plain)) || (every(OFFERS_TO_COUNT) && /\bkiszamol/.test(plain));
+}
+const LEFT_OUT_AT_MOST = 3;
+
+/**
+ * THE MANUFACTURER'S DOSE IS NOT LOST TO A SENTENCE ABOUT IT (t-20261224-ai-adagor-hamis). Two of three answers gave the AMIN's dose right ("0,5 ml / 100 liter /
+ * nap", checked) and lost it to "Ezt az adagot a gyártó adatai alapján mondom, fix napi dózisként" and to "segítek kiszámolni, ez hány ml napi adagot jelent".
+ *
+ * NOTHING MORE IS LET OUT FOR IT: such a sentence is still refused, but it is LEFT OUT instead of the whole answer, and what remains has to pass the guard from the
+ * beginning. Only when the remainder states a dose the catalogue confirms.
+ */
+export function withoutDoseTalk(answer: string, outcome: ProductSearchOutcome): { answer: string; leftOut: number; result: DoseGuardResult } {
+  const first = guardAnswerDoses(answer, outcome);
+  let text = answer;
+  let result = first;
+  for (let leftOut = 1; leftOut <= LEFT_OUT_AT_MOST && !result.ok; leftOut++) {
+    // "nap.** Ezt az adagot ...": the mark that closes the bold before it stays
+    const found = text.indexOf(result.sentence);
+    const closing = (text.slice(0, Math.max(found, 0)).split("**").length % 2 === 0 && /^\*\*\s*/.exec(result.sentence)?.[0]) || "";
+    const at = found + closing.length;
+    const sentence = result.sentence.slice(closing.length);
+    if (found < 0 || !isDoseTalk(sentence)) break;
+    const lineStart = text.lastIndexOf("\n", at) + 1;
+    const rest = text.slice(at + sentence.length).replace(/^[.!?;:)*_"\u201d]+/, "");
+    // the sentence holds its own list mark; only an indent may stand before it
+    const head = text.slice(0, text.slice(lineStart, at).trim() === "" ? lineStart : at);
+    const after = rest.replace(/^[ \t]+/, "");
+    // a line that held nothing else goes whole
+    text = (head + (head === "" || head.endsWith("\n") ? after.replace(/^\n/, "") : after)).replace(/\n{3,}/g, "\n\n").trim();
+    result = guardAnswerDoses(text, outcome);
+    if (result.ok && result.doseStatements > 0) return { answer: text, leftOut, result };
+  }
+  return { answer, leftOut: 0, result: first };
 }

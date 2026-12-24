@@ -25,6 +25,7 @@ describe("what is left of an answer that was stopped", () => {
   for (const [name, text, kept] of [
     ["the last line goes, even if a sentence in it looks whole", "Mérd meg a nitrátot.\n- Adagolj belőle. Naponta 5 ml", "Mérd meg a nitrátot."],
     ["a title and a colon without their text go too", "Mérd meg a nitrátot.\n\n### Adagolás\n**Napi adag:**\n- **Reggel**\nEnnyit adj:\n- 0", "Mérd meg a nitrátot."],
+    ["a line that ends in a comma goes on in the lost one", "Mérd meg a nitrátot.\nAdagolj naponta 0,5 ml-t 100 literre,\nde csak akkor, ha a fosz", "Mérd meg a nitrátot."],
     ["a rule or an empty table row is no text", "Mérd meg a nitrátot.\n---\n| | |\n- fél", "Mérd meg a nitrátot."],
     ["one line: after the last whole sentence", "Mérd meg a nitrátot. Ne adagolj többet! Utána naponta 0.", "Mérd meg a nitrátot. Ne adagolj többet!"],
     ["one line: a point after a number or a short word ends nothing", "Mérd meg a nitrátot. Adj hozzá kb. 5 ml-t 100. literre max. a", "Mérd meg a nitrátot."]

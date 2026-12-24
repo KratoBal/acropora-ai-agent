@@ -12,10 +12,10 @@ export const MAX_ANSWER_CHARACTERS = 16_000;
 export const ANSWER_CUT_NOTE = "A válasz itt félbeszakadt, mert túl hosszú lett. Kérdezz rá arra a részre, amelyik érdekel, és onnan folytatom.";
 export const ANSWER_CUT_EMPTY = "Erre most túl hosszú választ írtam volna. Kérdezz egy kicsit szűkebben, és úgy megpróbálom újra.";
 
-/** A line that only announces what comes after it (a heading, a bold title, anything that ends in a colon), or says nothing. Trimmed first: no pattern here may be slow. */
+/** A line that only announces what comes after it (a heading, a bold title, anything that ends in a colon), or says nothing; and one that ends in a comma, whose sentence goes on in the line that was lost (barracuda on #166). Trimmed first: no pattern here may be slow. */
 function announces(line: string): boolean {
   const plain = line.trim();
-  return plain.startsWith("#") || /:\**$/.test(plain) || /^[-*_|: ]*$/.test(plain) || /^(?:[-*+•–] |\d{1,2}[.)] )?\*\*[^*]+\*\*$/.test(plain);
+  return plain.startsWith("#") || /[:,]\**$/.test(plain) || /^[-*_|: ]*$/.test(plain) || /^(?:[-*+•–] |\d{1,2}[.)] )?\*\*[^*]+\*\*$/.test(plain);
 }
 /** The end of a sentence. A point after a number or a short word ("0.", "kb.", "max.") may stand inside one, so it does not count. */
 const SENTENCE_END = /(?<=\p{L}{4}["”)*]{0,3})[.!?](?=\s)/gu;
