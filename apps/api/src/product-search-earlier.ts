@@ -146,24 +146,34 @@ const asksADose = (question: string): boolean =>
  * THE EARLIER PRODUCT'S DOSE, FOR A FOLLOW-UP THAT ASKS IT (acrobot 80353): "És hogyan adagoljam?" after the AMIN got the refusal, though its maker's dose is known.
  * Only when all three hold, else undefined and every dose is refused as before: the earlier question fits ONE product (its packs count as one), and so does
  * every question since; the dose is FIXED and stands on the maker's own source; and the question now is about dosing. Two different doses of one product are none.
+ *
+ * THE MAKER'S SOURCE MAY STAND ON ANOTHER PACK (acrobot 80555): the AMIN 1000 ml has its dose from our shop's page, the 250 and the 500 ml the very same one from the maker's,
+ * and no follow-up of the measurement of 2026-12-24 could be answered. The OS has no link between packs (each is a product of its own), so they are paired by their
+ * name without size and packing (`isSameProduct`: measured, no two different products) AND by the brand. A pack that says another dose, or another mode, on any source and of any
+ * brand, takes the dose away; and the asked pack has to say this dose itself.
  */
 function doseOfOneProduct(found: ProductSearchOutcome, question: string, since: readonly string[], message: string): TurnSearch["dose"] {
   if (!found.ok || !asksADose(message)) return undefined;
   const names = productMeant(question, hitNames(found));
   if (names === null || ![...since, message].every((asked) => names.every((name) => asksOnlyAbout(asked, [name])))) return undefined;
-  const doses = new Set<string>();
-  for (const hit of (found.result as { hits: { name?: unknown; knowledge?: unknown }[] }).hits) {
-    if (!names.includes(String(hit?.name ?? "")) || !Array.isArray(hit.knowledge)) continue;
+  const hits = (found.result as { hits: { name?: unknown; brand?: unknown; knowledge?: unknown }[] }).hits;
+  const isMeant = (hit: { name?: unknown }) => names.includes(String(hit?.name ?? ""));
+  const brands = new Set(hits.filter(isMeant).map((hit) => hit.brand));
+  const doses = new Set<unknown>();
+  let [said, byTheMaker] = [false, false];
+  for (const hit of hits) {
+    if (!isSameProduct(names[0]!, String(hit?.name ?? "")) || !Array.isArray(hit.knowledge)) continue;
     const facts = hit.knowledge as { field?: unknown; value?: unknown; source?: unknown }[];
-    const valueOf = (field: string) => facts.filter((fact) => fact?.field === field);
-    const dosing = valueOf("dosing");
+    const [dosing, mode] = [facts.filter((fact) => fact?.field === "dosing"), facts.filter((fact) => fact?.field === "dosingMode")];
+    if (dosing.length > 1 || mode.length > 1 || mode.some((fact) => fact.value !== "FIXED")) return undefined;
     if (dosing.length === 0) continue;
-    const [mode, dose] = [valueOf("dosingMode"), dosing[0]!];
-    const fixed = dosing.length === 1 && mode.length === 1 && mode[0]!.value === "FIXED" && [mode[0]!, dose].every((fact) => MAKER_SOURCES.has(String(fact.source)));
-    if (!fixed || typeof dose.value !== "string") return undefined;
-    doses.add(dose.value);
+    doses.add(dosing[0]!.value);
+    said ||= isMeant(hit);
+    const sameBrand = isMeant(hit) || (typeof hit.brand === "string" && brands.size === 1 && brands.has(hit.brand));
+    byTheMaker ||= sameBrand && mode.length === 1 && [mode[0]!, dosing[0]!].every((fact) => MAKER_SOURCES.has(String(fact.source)));
   }
-  return doses.size === 1 ? { value: [...doses][0]!, names } : undefined;
+  const [value] = doses;
+  return doses.size === 1 && said && byTheMaker && typeof value === "string" ? { value, names } : undefined;
 }
 /** The maker's own page or document, as the OS names the kinds of evidence; a supplier's page is not one. */
 const MAKER_SOURCES = new Set(["MANUFACTURER_PAGE", "MANUFACTURER_DOCUMENT"]);

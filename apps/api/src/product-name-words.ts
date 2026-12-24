@@ -85,17 +85,17 @@ const DOSE_SENTENCE_WORDS = new Set(
   adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
   napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
   kell mennyiseg mennyisege gyakorisag gyakorisaga belole altalaban
-  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado
+  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott
   gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
-  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
+  liter literre literhez literenkent ml csepp viz vizhez akvariumvizre akvariumvizhez akvariumvizenkent akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
   sps lps koralltap aminosav`
     .split(/\s+/)
     .filter(Boolean)
 );
 /** The ones of them that may be another product, or a kind of it, when the sentence does not name the asked one ("A koralltáp adagja ..."). */
 const MAY_BE_ANOTHER = new Set("sps lps koralltap aminosav".split(" "));
-/** Another product said without its name, or with a small letter: kalkwasser is written so. */
-const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyik\w*|kalk(?!ul)\w*|\w*meszviz\w*|helyette)(?![a-z])/;
+/** Another product said without its name, or with a small letter: kalkwasser is written so. "Az AMIN helyett magnéziumot adj", "az AMIN mellé", "az energy jobb": the next word is the other one (barracuda on #172). */
+const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyik\w*|kalk(?!ul)\w*|\w*meszviz\w*|helyette?|melle|jobb)(?![a-z])/;
 
 /**
  * A SENTENCE WITH NO SUBJECT OF ITS OWN takes it from the one before it: "- naponta 0,5 ml 100 literre", "Adagolás: ...", "A gyártó szerint ...", "Az adagja ...". Every word of

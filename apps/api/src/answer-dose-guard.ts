@@ -21,7 +21,7 @@ import type { ProductSearchOutcome } from "./product-search.js";
  */
 
 export const DOSE_GUARD_FALLBACK =
-  "Erre a termékre a pontos adagolást most nem tudom biztonsággal megadni. Kérjük, nézze meg a termék címkéjét, vagy kérdezze kollégánkat, szívesen segít.";
+  "Erre a termékre a pontos adagolást most nem tudom biztonsággal megadni. Kérlek, nézd meg a termék címkéjét, vagy kérdezd a kollégánkat, szívesen segít.";
 
 interface Dose {
   amount: string;
@@ -274,8 +274,15 @@ const RATE = new RegExp(`${NUM}\\s*(?:ml|csepp\\w*|drops?)(?:-?t)?\\s*(?:\\/\\s*
  */
 const PACK = "(?:kis |nagy |teljes |egesz )?(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla)(?:nyi(?:t|val)?|[gnbzk](?:al|el)|val|et|ot|t)?";
 const PART_OF_A_PACK = new RegExp(`\\b(?:fel|negyed|harmad|haromnegyed|ketharmad|masfel|1/[2-4])[ -]?${PACK}\\b|\\b(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla) (?:fel|negyed|harmad|haromnegyed|ketharmad)(?:et|at)\\b`);
-const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:kozott|koze|mogott|moge|mellett|elott)\\b)`);
+const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:kozott|koze|mogott|moge|mellett|elott)\\b)(?! (?:medence|akvarium)\\b)`);
 const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
+/**
+ * A PORTION OF FOOD is no dose: "A felnőtteknek általában napi 1–2 kis adag elég: annyit adj, amennyit rövid idő alatt maradéktalanul megesznek" (clownfish, 2026-12-24). It says what they
+ * eat up, and every word of it is on this list: a product, a coral, a unit or a water volume is not.
+ */
+const FEEDING =
+  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|felnott(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|megesz(?:ik|nek))$/;
+const isFeeding = (s: string): boolean => /\bmegesz(?:ik|nek)\b/.test(s) && (s.match(/[a-z]+/g) ?? []).every((word) => FEEDING.test(word)) && !/\d{2}/.test(s);
 const INTO_THE_WATER = /\b(?:akvarium(?:od)?ba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
@@ -444,7 +451,7 @@ const PRODUCT_NOUN =
 /** The noun followed by one of these is a place or a time, not what the product is ("egy nagyobb szűrő mellett"). */
 const NOT_BESIDE = /^[a-z]*\s+(?:mellett|melle|mogott|moge|alatt|ala|folott|fole|korul|kozott|koze|fele)\b/;
 /** What may not stand between "egy" and that noun: whom or how much it is given ("egy átlagos medencének, ez a koralltáp", "egy etetésnyi koralltáp"). */
-const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+valo\b))\b/;
+const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+(?:valo|szant|keszult|fejlesztett|szolgalo)\b))\b/;
 const HOW_MUCH =
   /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|(?<!-)(?:utan|elott)|(?<!teszt[a-z]{0,6} )kozben|ennyi megy|ejjel\w*|ejszaka\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|[a-z]+[aeo][ls]kor|minden (?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
 const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b/;
@@ -489,6 +496,29 @@ function withoutUsedFor(masked: string): string {
   const every = (text: string, known: RegExp) => (text.match(/[a-z0-9]+/g) ?? []).every((word) => known.test(word));
   const told = every(purpose, DESCRIBES) && every(tail.replace(/\bomega-3(?:[/-]6)?(?:[/-]9)?\b/g, "omega"), DESCRIBES_AFTER);
   return told ? masked.slice(0, end) + purpose + tail : masked;
+}
+/**
+ * "AZ ENERGY 50 ML KORALLTÁP-KONCENTRÁTUM": what the product is, said without "egy" (2026-12-24: 13 good price and stock answers of gpt-6.1-sol in 90 were replaced for it).
+ * Narrower than the one with "egy": nothing but known words from the size to the product's noun, and after its comma nothing but known words again, about the pack's name and date (a
+ * first version named what may not stand there, and "a felét most, a felét később" passed).
+ */
+const PLAIN_DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7\)?\s+([a-z][a-z\s\u2010\u2011-]*?)\s*(?:$|,(.*)$)/;
+const DESCRIBES_PLAIN = /^(?:szolgalo|szant|keszult|valo|szamara|koncentralt|premium|folyekony)$/;
+const TELLS_OF_THE_PACK =
+  /^(?:az?|es|kerdezett|emlitett|kozeli|lejaratu|tetel|valtozat|kiszereles|nev(?:e|eben)|megnevezeseben|megjeloleseben|datum|lejarat(?:kent)?|szerepel|arat|keszletet|most|nem|latom|latjuk)$/;
+const ENDS_IN_NOUN = new RegExp(`(?:${PRODUCT_NOUN.source})$`);
+function saysWhatItIsPlainly(masked: string): boolean {
+  const [, phrase, rest = ""] = PLAIN_DEFINITION.exec(masked) ?? [];
+  if (phrase === undefined) return false;
+  const words = phrase.split(/[\s\u2010\u2011-]+/).filter((word) => word !== "");
+  if (!ENDS_IN_NOUN.test(words.at(-1)!) || !words.every((word) => DESCRIBES.test(word) || DESCRIBES_PLAIN.test(word) || ENDS_IN_NOUN.test(word))) return false;
+  return (rest.replace(/\b20[12]\d(?:[. ]+\d{1,2})?(?:-[ae]s)?(?![a-z\d%])/g, " ").match(/[a-z0-9]+/g) ?? []).every((word) => TELLS_OF_THE_PACK.test(word));
+}
+/** "<name 1000 ml> adagolása 100 liter akváriumvízre naponta 0,5 ml", "... adagja a gyártó szerint 0,5 ml ...": between the heading word and the amount only the words of a dose, and no number but the water's. */
+const DOSE_OF_IT = /^[^,;+\d]*\u00a7\W*(?:(?:gyartoi|ajanlott|javasolt|napi)\s+)?(?:adagolasa|adagja)\b([^;+]*)$/;
+function opensItsDose(upTo: string): boolean {
+  const between = DOSE_OF_IT.exec(upTo)?.[1];
+  return between !== undefined && !/\d/.test(between.replace(VOLUME, " ").replace(/\b\d+\s+literenkent\b/g, " ")) && hasNoSubjectOfItsOwn(between, []);
 }
 const speaksOfDose = (text: string) => DOSING_VERB.test(text) || HOW_MUCH.test(text) || timedOrPerVolume(text);
 
@@ -543,13 +573,14 @@ function withoutPackSizes(
   if (amount) {
     const upTo = masked.slice(0, amount.index);
     const heading = DOSE_HEADING.test(upTo) && !/\b(?:es|plusz|illetve|meg)\b/.test(upTo) && !timedOrPerVolume(upTo);
-    return heading && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
+    return (heading || opensItsDose(upTo)) && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
   }
   if (DOSING_VERB.test(masked) || HOW_MUCH.test(withoutUsedFor(masked))) return sentence;
   const withoutTanks = masked.replace(TANK_OR_FLOW, " ");
   if (saysWhatItIs(masked) && !(INTO.test(masked) && withoutTanks !== masked))
     return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;
   if (timedOrPerVolume(masked) || INTO.test(masked)) return sentence;
+  if (saysWhatItIsPlainly(masked)) return masked;
   // a bare name that opens the answer is a title: the line under it shows what it is about
   const title = bare && before === "" && SALE.test(after) && !speaksOfDose(after);
   return SALE.test(masked) || title || ((listItem || bare) && (SALE.test(before) || OFFER.test(before))) ? masked : sentence;
@@ -614,6 +645,7 @@ export function guardAnswerDoses(
     // leaves. Any amount, and any unit word next to a volume or a period, is a
     // dose statement (a pack's reach without a period aside), and it passes
     // only as a FULL, digit match below.
+    if (isFeeding(s)) continue;
     if (OTHER_UNIT.test(s) && (volumes.length > 0 || periods.length > 0))
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     const rest = s.replace(VOLUME, " ");
