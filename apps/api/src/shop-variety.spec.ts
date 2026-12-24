@@ -56,6 +56,22 @@ describe("varied", () => {
     assert.deepEqual(names(AMINO, [{ name: first! }, { name: second! }]), [first, second]);
   });
 
+  it("what the question names stays and stands first, though it cannot be ordered (barracuda on #189)", () => {
+    const tunze = ["Tunze Turbelle Nanostream 6025 Áramoltató", "Tunze Turbelle Nanostream 6020 Áramoltató", "Tunze Turbelle Nanostream 6045 Áramoltató"];
+    assert.deepEqual(names("Milyen a Tunze Turbelle Nanostream 6045 Áramoltató?", [hit(tunze[0]!), hit(tunze[1]!), hit(tunze[2]!, 1, "most nem rendelhető")])[0], tunze[2]);
+    const amin = "Fauna Marin AMIN 250ml - aminosav, koralltáp";
+    for (const question of ["Melyik korallokhoz jó a Fauna Marin AMIN?", "Melyik korallokhoz jó az Amin?"])
+      assert.deepEqual(names(question, [hit("Fauna Marin Min S 100ml - koralltáp"), hit(amin, 1, "most nem rendelhető")])[0], amin, question);
+    // a kind of product names none
+    assert.deepEqual(names("Milyen koralltápot ajánlasz?", [hit("Nyos Coral Nectar - koralltáp 50ml"), hit(amin, 1, "most nem rendelhető")]), ["Nyos Coral Nectar - koralltáp 50ml"]);
+  });
+
+  it("the pack that expires soon only when there is no other", () => {
+    const [old, fresh] = ["Aquaforest Energy 50ml - KÖZELI LEJÁRATÚ TERMÉK (2022.10)", "Aquaforest Energy 10ml"];
+    for (const order of [[hit(old!, 100), hit(fresh!)], [hit(fresh!), hit(old!, 100)]]) assert.deepEqual(names(AMINO, order), [fresh]);
+    assert.deepEqual(names(AMINO, [hit(old!, 100)]), [old]);
+  });
+
   it("the name that says it comes first, a short word too", () => {
     const [fish, salt] = ["Canthigaster leoparda (Leopárd gömbhal)", "Tropic Marin Pro-Reef - tengeri só 10 kg vödrös"];
     assert.deepEqual(names("Milyen sót ajánlasz?", [hit(fish!), hit(salt!)]), [salt, fish]);
@@ -80,7 +96,7 @@ describe("varied", () => {
 
 describe("wantsARecommendation", () => {
   it("knows a request for a choice", () => {
-    for (const question of [AMINO, "Milyen koralltápot ajánlasz?", "Milyen lehabzó jó 200 literes akváriumhoz?", "Melyik foszfátmegkötő jó?", "Mit javasolsz helyette?", "Van valami hasonló?"])
+    for (const question of [AMINO, "Milyen koralltápot ajánlasz?", "Milyen lehabzó jó 200 literes akváriumhoz?", "Melyik foszfátmegkötő jó?", "Mit javasolsz helyette?", "Van valami hasonló?", "Van valami jó koralltápotok?", "Keresek egy jó lehabzót."])
       assert.ok(wantsARecommendation(question), question);
   });
   it("and leaves alone a question about packs, a price or a dose, or about one product", () => {

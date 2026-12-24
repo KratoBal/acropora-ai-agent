@@ -258,7 +258,10 @@ describe("the shop's own price and availability", () => {
       assert.match(instructions, /"gross": 11900,\s+"currency": "HUF"\s+\}/, String(none));
       assert.match(instructions, /A lapon most ez áll: 11 900 Ft, rendelhető\./, String(none));
     }
-    assert.match(shopInstructions({ history: [] }), /a termék lapja nem jelöl árcsökkentést/);
+    const text = shopInstructions({ history: [] }).replace(/\s+/g, " ");
+    assert.match(text, /Ha van ott ár, de nincs mellette ilyen: a termék lapja nem jelöl árcsökkentést/);
+    // the shop did not answer in time: no price, and no word that there is no sale (barracuda on #189)
+    assert.match(text, /Ha ár sincs ott, azt se tudod, akciós-e: mondd, hogy most nem látod, és hogy a termék lapján látszik/);
   });
 
   it("a recommendation is chosen from thirty hits: what can be ordered, one pack of each (Balázs, 2026-12-24)", async () => {

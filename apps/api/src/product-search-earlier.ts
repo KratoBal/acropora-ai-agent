@@ -136,7 +136,7 @@ export function whatItNames(question: string): "product" | "pack" | "nothing" {
 export function wantsARecommendation(question: string): boolean {
   const plain = plainOf(question);
   return (
-    /(?<![a-z])(?:ajanl|javasol|milyen|melyik|mit (?:vegy|valassz|hasznalj)|masik|masikat|hasonlo|helyett|recommend|suggest)/.test(plain) &&
+    /(?<![a-z])(?:ajanl|javasol|milyen|melyik|mit (?:vegy|valassz|hasznalj)|masik|hasonlo|helyett|valami jo|keresek (?:egy )?jo|recommend|suggest)/.test(plain) &&
     !/(?<![a-z])(?:kiszerel|meret|csomagol|nagyobb|kisebb|mennyi|kerul|ar(?:a|at|on|ban|ak|u)?(?![a-z]))/.test(plain) &&
     sizesOf(plain).size === 0 &&
     !mayAskADose(question)
