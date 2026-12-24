@@ -256,6 +256,14 @@ const UNIT_WORD =
   /\b(?:ml|milliliter\w*|millilitre\w*|drops?|csepp\w*|tropfen|capful\w*|caps?|scoops?|spoons?|teaspoons?|tablespoons?|tsp|g|gramm?\w*|grams?|kupak\w*|merokanal\w*|kanal\w*|messloffel|loffel|adag(?:ot|ok|okat|ban|nyi)?|portions?|pumps?|pumpa(?!k\b)\w*|tablet\w*|kapszul\w*)\b/;
 
 /**
+ * WHAT A PORTION OF WATER DOES TO THE SALT IS NO DOSE: "hiba esetén egy teljes heti adag édesvíz jelentősen csökkentheti a sótartalmat" cost an answer about the size of a top-up
+ * tank (the question-set run of 2026-12-24 18:37 UTC). The word "adag" goes only when the sentence says just that and ENDS there: "Naponta egy adag víz, benne feloldott aminosav
+ * kell" and "egy adag RO víz kalkwasserrel telítve" give a product with the water (barracuda on #188). Every number in the sentence stays.
+ */
+const WATER_PORTION =
+  /\badag(?=\s+(?:(?:tiszta|tisztitott|friss|ro)[\s-]+)?(?:edesviz|ozmozisviz|ozmoviz|csapviz|viz)\s+(?:(?:jelentosen|erosen|gyorsan|hirtelen|veszelyesen)\s+)?(?:csokkent|higit|felhigit|kihigit|levisz|levihet|lehuz)[a-z]*\s+(?:a|az akvarium)\s+(?:sotartalm|sokoncentracio|sossag)[a-z]*\s*$)/g;
+
+/**
  * THE PUMP AS EQUIPMENT IS NO UNIT WORD (card 89a6ba86; acrobot 58779, the question-set run of 2026-11-20 20:15 UTC). "Ha automatizálsz (ATO, adagoló pumpa,
  * vezérlő, ...), a napi manuális munka nem feltétlen sok" lost a 5467-character answer: "pumpa" (the singular NOMINATIVE, the device) stood next to "napi" and was
  * read as a dosing-pump unit. The singular nominative is the unit of a dose only after a QUANTITY: "egy pumpa", "két kis pumpa" ("Egy pumpa naponta elég 100
@@ -654,6 +662,21 @@ function isBareName(sentence: string, names: readonly string[]): boolean {
   return (sentence.match(/[a-z]+/g) ?? []).every((word) => nameWords.has(word) || word === "ml" || word === "g" || word === "kg");
 }
 
+/**
+ * THE LETTER OF A NAME STANDS BEFORE ITS SIZE: "Fauna Marin Min S 100 ml – 8 700 Ft" was read as an amount of 100 ml, because only words of three letters were known as the name's,
+ * and "Ajánlj egy másik aminosav tápot" lost its answer every time (measured on the test shop, 2026-12-24). 119 of the 1982 names have such a part: Bio S, Component A, Nutrition C,
+ * Ion-X, G5. It counts only right after another word of the same name, and only before that name's own size. A unit or a word of an ordinary sentence is never one.
+ *
+ * NEVER A PART MADE OF THE LONG WORDS ALONE ("phos-out"): those are known one by one, and with both ways to read it every repeat of the name doubled the work. "Phos-Out" 24 times
+ * held the only thread for over five seconds, and any customer may ask for that (barracuda on #188).
+ */
+const NO_NAME_PART = /^(?:ml|g|gr|kg|l|db|cm|mm|az|es|is|ne|ha|se|ki|be|le|el|fel|per|re|ra)$/;
+const shortPartsOf = (name: string): string[] =>
+  [...new Set(name.replace(new RegExp(SIZE, "g"), " ").split(/[\s,/()\u2013]+/))].filter((part) => /^(?=.*[a-z])[a-z0-9-]*[a-z0-9]\+?$/.test(part) && !part.split("-").every((word) => word === "" || /^[a-z]{3,}$/.test(word)) && !NO_NAME_PART.test(part));
+
+/** "Phos-Out 4 ... 118ml" is written "118 ml" in an answer: the whole name is still the whole name. On the pattern built from the name, where a space already reads `\s+`. */
+const anySpaceBeforeUnit = (pattern: string): string => pattern.replace(/(\d)(?:\\s\+)?(kg|gramm|gr?|ml|l)(?![a-z0-9])/g, "$1\\s*$2");
+
 /** The sentence without the pack sizes that belong to a hit's name; the sentence as it was unless it shows that it is no dose. `around` is what stands beside it: whether it is a list item, the last line or sentence before it that was none, whether a list came between them, and the next one. */
 function withoutPackSizes(
   sentence: string,
@@ -665,11 +688,11 @@ function withoutPackSizes(
     const parts = name.split(/\s+/).map(escaped);
     // only a name of two words or more: a one-word name ("Kalkwasser") is a word of a dose sentence too
     if (parts.length > 1)
-      masked = masked.replace(new RegExp(`(?<![a-z0-9])${parts.join("\\s+")}${SIZE_END}`, "g"), "\u00a7");
+      masked = masked.replace(new RegExp(`(?<![a-z0-9])${anySpaceBeforeUnit(parts.join("\\s+"))}${SIZE_END}`, "g"), "\u00a7");
     const words = [...new Set(name.match(/[a-z]{3,}/g) ?? [])];
     if (words.length === 0) continue;
     // "1+2+3+" between the name's word and its size is the name's too; a bare number is not enough
-    const own = [...words, ...name.split(/\s+/).filter((part) => /^\d+\+[\d+]*$/.test(part)).map(escaped)];
+    const own = [...words, ...name.split(/\s+/).filter((part) => /^\d+\+[\d+]*$/.test(part)), ...shortPartsOf(name)].map(escaped);
     for (const [, times, value, unit] of name.matchAll(new RegExp(SIZE, "g"))) {
       const size = `${times ? `(?:${times}\\s*[x\u00d7]\\s*)?` : ""}${escaped(value!).replace(/\\[.]|,/, "[.,]")}\\s*${unit}`;
       masked = masked.replace(
@@ -747,7 +770,7 @@ export function guardAnswerDoses(
       before,
       listBetween: LIST_ITEM.test(all[index - 1] ?? ""),
       after: plainOf(all[index + 1] ?? "")
-    }).replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ");
+    }).replace(LIST_MARKER, "").replace(VOLUME_SUM, " ").replace(EQUATION, " ").replace(WORD_PRODUCT, " ").replace(WATER_PORTION, " ");
     // a bare name takes over what the line before it said, for the next name
     if (!listItem && !isBareName(plain, names)) before = plain;
     // a heading inside the list ("- Reggel:", "- Adagolás") is read together with the one over the list
