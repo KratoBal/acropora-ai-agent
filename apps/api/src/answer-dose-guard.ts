@@ -548,6 +548,9 @@ function holdersOf(outcome: ProductSearchOutcome, dose: (value: Dose) => boolean
   if (!Array.isArray(hits)) return [];
   return hits.filter((hit) => fixedDosesOf({ ok: true, result: { hits: [hit] } }).some(dose)).flatMap((hit) => (Array.isArray(hit?.onlyFor) ? hit.onlyFor : [String(hit?.name ?? "")]));
 }
+/** Has the customer named the product, now or in an earlier question? Then they are not asked which one they mean (barracuda on #177). */
+const isNamed = (outcome: ProductSearchOutcome): boolean =>
+  askedForOf(outcome).length > 0 || (outcome.ok && ((outcome.result as { hits?: { onlyFor?: unknown }[] } | null)?.hits ?? []).some((hit) => Array.isArray(hit?.onlyFor)));
 /** The one product the customer named (`TurnSearch.asked`): only its dose may stand without its name. */
 function askedForOf(outcome: ProductSearchOutcome): string[] {
   const names = outcome.ok ? (outcome.result as { askedFor?: unknown } | null)?.askedFor : undefined;
@@ -715,7 +718,7 @@ export function guardAnswerDoses(
       const lead = all[index - own.length] ?? "";
       const led = hasNoSubjectOfItsOwn(raw, holders) && (saysAnyOf(lead, holders) || askedFor.some((name) => holders.includes(name)));
       const about = saysAnyOf(raw, holders) ? [raw] : led ? [...own, lead] : [];
-      if (about.length === 0) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "no-product-named", sentence: raw.trim() };
+      if (about.length === 0) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: raw.trim() };
       if (!about.every((text) => speaksOnlyOf(text, holders))) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     }
     if (!matches)
