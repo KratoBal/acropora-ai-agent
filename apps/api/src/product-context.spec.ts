@@ -9,7 +9,8 @@ import {
   PRODUCT_CONTEXT_OPEN,
   productContextInstructions,
   productContextSummary,
-  SEARCH_UNAVAILABLE_INSTRUCTIONS
+  SEARCH_UNAVAILABLE_INSTRUCTIONS,
+  UNKNOWN_VALUE_RULES
 } from "./product-context.js";
 
 const withHits = {
@@ -121,6 +122,47 @@ describe("what the model is told about the catalogue", () => {
     // the rules stand before the data block, not inside it
     assert.ok(instructions.indexOf(KNOWLEDGE_ANSWER_RULES) < instructions.indexOf(PRODUCT_CONTEXT_OPEN));
     assert.ok(!NO_PRODUCT_CONTEXT_INSTRUCTIONS.includes(KNOWLEDGE_ANSWER_RULES));
+  });
+
+  // Acropora OS card ec5ba51e: null is "we do not know", 0 is "none in stock"
+  it("a katalógussal együtt jön, mit jelent a null és mit a 0, a hibaágakon nem", () => {
+    const instructions = productContextInstructions(withHits);
+    assert.ok(instructions.includes(UNKNOWN_VALUE_RULES));
+    assert.ok(instructions.indexOf(UNKNOWN_VALUE_RULES) < instructions.indexOf(PRODUCT_CONTEXT_OPEN));
+    // read as one line, so that a sentence may be wrapped anywhere
+    const rule = UNKNOWN_VALUE_RULES.replace(/\s+/g, " ");
+    for (const must of [
+      "A `price` és a `stock` null értéke azt jelenti, hogy NEM TUDJUK",
+      "Ne becsülj, ne adj nagyságrendet, akkor sem, ha kérik",
+      "a leírásban álló összeget se add tovább",
+      "mondd ki, hogy a készletet most nem látod. Ne mondd, hogy van, és azt se, hogy nincs",
+      "Másik termék árát",
+      // what we DO know is said (barracuda, #163)
+      "Az ár a `gross`. Ha az ismert, mondd ki, akkor is, ha a `net` vagy az `at` null",
+      "két külön adat: ha az egyik null, a másikat, ha ismert, akkor is mondd",
+      "Ha a kérdés az árra irányult, és a `price` vagy a `gross` null",
+      "Ha a kérdés a készletre irányult, és a `stock` vagy a `quantity` null",
+      "Ha a kérdés egyikre sem irányult, a hiányzó árat vagy készletet ne hozd szóba",
+      '"acropora" `source` mellett: most nincs raktáron',
+      '"unas" `source` mellett: a webshop adata szerint most nincs raktáron',
+      "Egyiknél se mondd, hogy a termék nem kapható vagy nem rendelhető",
+      "azt se állítsd, hogy rendelhető: az adat erről nem szól",
+      "a termék oldalát vagy az üzletet ajánld, link nélkül"
+    ])
+      assert.ok(rule.includes(must), must);
+    for (const other of [NO_PRODUCT_CONTEXT_INSTRUCTIONS, EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
+      assert.ok(!other.includes(UNKNOWN_VALUE_RULES));
+  });
+
+  it("a szabályok sorszáma folytonos, és mindegyik egyszer áll", () => {
+    const rules = productContextInstructions(withHits).split(PRODUCT_CONTEXT_OPEN)[0]!;
+    assert.deepEqual([...rules.matchAll(/^(\d)\. /gm)].map((m) => m[1]), ["1", "2", "3", "4", "5"]);
+  });
+
+  it("a null és a 0 változatlanul megy a modell elé, egyik sem lesz a másik", () => {
+    const result = { hits: [{ name: "A", price: null, stock: null }, { name: "B", price: { net: null, gross: 100 }, stock: { quantity: 0, source: "unas" } }] };
+    const block = productContextInstructions({ ok: true, result }).split(PRODUCT_CONTEXT_OPEN)[1]!.split(PRODUCT_CONTEXT_CLOSE)[0]!;
+    assert.deepEqual(JSON.parse(block), result);
   });
 
   it("treats a projection it cannot read as no hits, rather than throwing", () => {
