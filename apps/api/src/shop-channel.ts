@@ -304,7 +304,8 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "    raktáron van. Ha kifejezetten azt kérdezi, van-e most raktáron, mondd meg, hogy rendelhető, és",
     "    hogy a pontos készletről a kollégáink tudnak felvilágosítást adni.",
     '  - "raktáron": mondd azt, hogy raktáron van. Darabszámot ne mondj.',
-    '  - "most nem rendelhető": mondd azt, hogy jelenleg nem rendelhető.',
+    '  - "most nem rendelhető": mondd azt, hogy jelenleg nem rendelhető. Ha erről a termékről kérdez,',
+    "    ezt akkor is mondd ki, ha csak azt kérdezi, milyen: egy mondat elég, az árával együtt.",
     "  - Ha nincs ott `inShop`, a készletet és az árat most nem látod: ezt mondd, és azt, hogy a termék",
     "    lapján látszik.",
     "- Ha a terméknél nincs `price`, de a `variants` soraiban van, akkor változatonként más az ára:",
@@ -312,7 +313,8 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "- AJÁNLÁS. Ha terméket kér ajánlani, nevezz meg az adatblokk kérésére illő találataiból HÁRMAT, három",
     "  különböző márkától, ha van annyi illő; ha nincs, annyit, amennyi illik. Elöl azok állnak, amelyek a",
     "  kérésére a legjobban illenek: olyat ne hagyj ki szó nélkül, amelyiknek a neve is azt mondja, amit kér.",
-    "  Mindegyiket a teljes nevével és az árával mondd, és fél mondatban, mire való vagy miben más. Ha egy",
+    "  Mindegyiket azzal a névvel írd, ahogy az adatblokkban a neve áll (a leírásából vagy a cikkszámából ne",
+    "  tegyél hozzá és ne nevezd át), és az árával; fél mondatban, mire való vagy miben más. Ha egy",
     "  másikat kér, azt, amelyikről eddig szó volt, ne ajánld. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
     '  termékeiből ajánlj, és olyat ne, amelyik "most nem rendelhető".',
     "- MÉRETFÜGGŐ TERMÉKNÉL (lehabzó, lámpa, szűrő, szivattyú, áramoltató, fűtő, hűtő és hasonló) csak",
@@ -421,6 +423,37 @@ const OF_THE_NEXT = / \d+(?:d\d+)?(?:kg|gr?|ml|l) sizeending$/;
 const withDecimals = (text: string): string => plain(text.replace(/(\d\s*(?:kg|gr?|ml|l))-[eoa]?s(?!\p{L})/giu, "$1 sizeending").replace(/(\d)[.,](\d+)(?=\s*(?:kg|gr?|ml|l)(?![\p{L}\d]))/giu, "$1d$2"));
 const amountsIn = (text: string): string[] => text.match(/(?<![a-z0-9])\d+(?:d\d+)?(?:kg|gr?|ml|l)(?![a-z0-9])/g) ?? [];
 
+/**
+ * THE PRODUCT TOLD BY ANOTHER NAME, WITH ITS PRICE: "Ultra Reef Akula UKS-140 lehabzó — 233 990 Ft" is "Ultra Reef Skimmer 140 lehabzó (100-400l)", and three skimmers had no card (the
+ * test shop, 2026-12-24). TWO SIGNS HAVE TO AGREE, for a wrong card is worse than none (acrobot 81076): the words before the price (maker, type, every number) fit exactly one found
+ * product, and the price is that one's. So a 140 is never a 160, and a name that fits two packs is neither.
+ */
+function saidByNameAndPrice(answer: string, products: readonly { name: string; gross: number | null }[]): string[] {
+  const told = answer.split(/\n|[.!?;](?=[\s*])/).flatMap((part) => {
+    let from = 0;
+    return [...part.matchAll(/(?<![\d.])(\d{1,3}(?:[\s.]\d{3})+|\d+)\s*(?:Ft|forint)/g)].map((price) => {
+      const before = part.slice(from, price.index);
+      from = price.index + price[0].length;
+      return { before, gross: Number(price[1]!.replace(/\D/g, "")) };
+    });
+  });
+  return told.flatMap(({ before, gross }) => {
+    const said = [...wordsAndNumbers(before)];
+    const numbers = said.filter((word) => /\d/.test(word));
+    const fitting = products.flatMap((product) => {
+      const own = wordsAndNumbers(product.name);
+      const [maker] = own;
+      const isIt = said.includes(maker!) && numbers.every((number) => own.has(number)) && (numbers.length > 0 || saysAnyOf(before, [product.name]));
+      return isIt ? [{ product, shared: said.filter((word) => own.has(word)).length }] : [];
+    });
+    const most = Math.max(...fitting.map(({ shared }) => shared));
+    const best = fitting.filter(({ shared }) => shared === most);
+    return best.length === 1 && best[0]!.product.gross === gross ? [best[0]!.product.name] : [];
+  });
+}
+/** "UKS-140DC", "UKS-140 DC" and "Akula 140" have the same 140. */
+const wordsAndNumbers = (text: string): Set<string> => new Set(plain(text).match(/\d+|[a-z]+/g) ?? []);
+
 /** "Radion XR30" in an answer is not the "Radion XR15" that was found: the same letters with another number. */
 const saysAnotherModel = (text: string, name: string): boolean => {
   const models = (from: string) => [...from.matchAll(/(?<![a-z0-9])([a-z]+)(\d+)(?![a-z0-9])/g)];
@@ -439,7 +472,8 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
     const hit = asObject(raw);
     if (!hit || typeof hit.name !== "string" || !hit.name) return [];
     const variants = Array.isArray(hit.variants) ? hit.variants.map((variant) => asObject(variant)?.sku) : [];
-    return [{ name: hit.name, skus: [...new Set([hit.sku, ...variants].filter((sku): sku is string => typeof sku === "string" && sku !== ""))] }];
+    const gross = asObject(hit.price)?.gross;
+    return [{ name: hit.name, gross: typeof gross === "number" ? gross : null, skus: [...new Set([hit.sku, ...variants].filter((sku): sku is string => typeof sku === "string" && sku !== ""))] }];
   });
   const text = ` ${plain(answer)} `;
   const says = (words: string) => text.includes(` ${words} `);
@@ -453,12 +487,23 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
   // "Neptunian Cube - fehér" and "- fekete" have one short name: the one told in full is meant (barracuda on #186)
   const bySize = saidByTheirSize(answer, products.map(({ name }) => name));
   // and of "Reef Salt - Tengeri só 5kg" and "- Tengeri só 25kg" the one whose size it says
-  const isTold = ({ name }: { name: string }) => says(plain(name)) || bySize.includes(name);
-  const inFull = byName.filter((product) => isTold(product) || !byName.some((other) => shortName(other.name) === shortName(product.name) && isTold(other)));
-  const all = products.filter((product) => inFull.includes(product) || bySize.includes(product.name));
+  // "Neptune Systems Trident reagens" is the start of "Trident reagens szett", not the device "Neptune Systems Trident"
+  const isInFull = (own: string) => {
+    const goesOn = products.flatMap(({ name }) => (plain(name).startsWith(`${own} `) ? [`${own} ${plain(name).slice(own.length + 1).split(" ")[0]!}`] : []));
+    return goesOn.reduce((rest, other) => rest.replaceAll(` ${other} `, " | "), text).includes(` ${own} `);
+  };
+  const isTold = ({ name }: { name: string }) => isInFull(plain(name)) || bySize.includes(name);
+  // A short name that begins another found name too ("Ocean Nutrition Spirulina Flakes" in three packs, "Red Sea" before "NO3:PO4-X") tells neither (acrobot 81076),
+  // but "a ReefDoser EVO és az EVO 3" says both: the longer one stands there by its own name too
+  const isShared = ({ name }: { name: string }) =>
+    products.some((other) => other.name !== name && `${plain(other.name)} `.startsWith(`${shortName(name)} `) && (shortName(other.name) === shortName(name) || !byName.includes(other)));
+  const inFull = byName.filter((product) => isTold(product) || !isShared(product));
+  const byPrice = saidByNameAndPrice(answer, products);
+  const all = products.filter((product) => inFull.includes(product) || bySize.includes(product.name) || byPrice.includes(product.name));
   // two packs each of two products are four cards: one of each then
   const said = all.length <= 3 ? all : all.filter(({ name }, index) => all.findIndex((other) => isSameProduct(other.name, name)) === index);
   const named = products.filter(({ name }) => asked?.includes(name));
   const only = products.length === 1 ? products.filter(({ name }) => (saysAnyOf(answer, [name]) && !saysAnotherModel(text, name)) || name === viewing) : [];
-  return [said, named, only].find((found) => found.length > 0 && found.length <= 3) ?? [];
+  const found = [said, named, only].find((some) => some.length > 0 && some.length <= 3) ?? [];
+  return found.map(({ name, skus }) => ({ name, skus }));
 }

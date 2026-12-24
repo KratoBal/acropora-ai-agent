@@ -304,7 +304,8 @@ describe("the shop's own price and availability", () => {
     const text = shopInstructions({ history: [] });
     assert.match(text, /"rendelhető": mondd azt, hogy rendelhető\. NE mondd, hogy nincs raktáron/);
     assert.match(text, /"raktáron": mondd azt, hogy raktáron van\. Darabszámot ne mondj/);
-    assert.match(text, /"most nem rendelhető": mondd azt, hogy jelenleg nem rendelhető/);
+    assert.match(text, /"most nem rendelhető": mondd azt, hogy jelenleg nem rendelhető\. Ha erről a termékről kérdez,\s+ezt akkor is mondd ki, ha csak azt kérdezi, milyen/);
+    assert.match(text, /Mindegyiket azzal a névvel írd, ahogy az adatblokkban a neve áll/);
     assert.match(text, /mennyi idő a beszerzése, ne ígérd/);
     // the words are the ones the hits carry
     for (const word of Object.values(IN_SHOP)) assert.ok(text.includes(`- "${word}":`), word);
@@ -666,6 +667,60 @@ describe("the products an answer is about", () => {
   const hit = (name: string) => ({ name, sku: name.slice(-4), variants: [] });
   const of = (names: string[], answer: string, asked?: string[]) =>
     productsOfAnswer({ outcome: { ok: true, result: { hits: names.map(hit) } }, ...(asked ? { asked } : {}) }, answer).map((product) => product.name);
+  it("a product told by another name has its card when the name fits one and the price is that one's (acrobot 81076)", () => {
+    const price: Record<string, number> = {
+      "Ultra Reef Skimmer 140 lehabzó (100-400l)": 233990,
+      "Ultra Reef Skimmer 160 lehabzó (200-600liter)": 299990,
+      "Ultra Reef Akula Skimmer UKS-160 DC lehabzó (200-500l)": 274900,
+      "Maxspect Jump Skimmer SK 200 lehabzó": 122000,
+      "Maxspect Jump Skimmer SK 400 lehabzó": 122000,
+      "Aquaforest Sea Salt - Tengeri só 22kg (vödör)": 32500,
+      "Aquaforest Sea Salt - Tengeri só 10kg (doboz)": 17000,
+      "Fauna Marin AMIN 250ml - aminosav, koralltáp": 16300,
+      "Fauna Marin AMIN 500ml - aminosav, koralltáp": 21000,
+      "Nyos Coral Nectar - koralltáp 50ml": 8000
+    };
+    const [u140, u160, akula160, sk200, , sea22] = Object.keys(price);
+    const cards = (answer: string) =>
+      productsOfAnswer({ outcome: { ok: true, result: { hits: Object.entries(price).map(([name, gross]) => ({ ...hit(name), price: { gross } })) } } }, answer).map(({ name }) => name);
+    // the three answers of the test shop
+    for (const [one, two, three] of [
+      ["Ultra Reef Akula UKS-140 lehabzó —", "Maxspect Jump SK 200 lehabzó —", "Ultra Reef Akula UKS-160 lehabzó —"],
+      ["Ultra Reef Akula 140 (UKS-140DC)** — **", "Maxspect Jump SK 200 (MJ-SK200)** — **", "Ultra Reef Akula 160 (UKS-160DC)** — **"],
+      ["Ultra Reef Akula UKS-140 DC** — **", "Maxspect Jump SK 200 (MJ-SK200)** — **", "Ultra Reef Akula UKS-160 DC** — **"]
+    ])
+      assert.deepEqual(
+        cards(`- **${one} 233 990 Ft.** Megadott tartomány: 100–400 liter.\n- **${two} 122 000 Ft**, rendelhető.\n- **${three} 274 900 Ft.** Tartomány: 200–500 liter.`),
+        [u140, akula160, sk200],
+        one
+      );
+    assert.deepEqual(cards("Az Ultra Reef 160 ára 299 990 Ft."), [], "two skimmers of 160");
+    assert.deepEqual(cards("Az Ultra Reef Akula 160 ára 299 990 Ft."), [], "the name is one's, the price another's");
+    assert.deepEqual(cards("Az Ultra Reef 140 ára 274 900 Ft."), []);
+    assert.deepEqual(cards("Az Ultra Reef 190 ára 233 990 Ft."), [], "a model that was not found");
+    assert.deepEqual(cards("A Tunze 140 ára 233 990 Ft."), [], "another maker");
+    // packs: the size and the price have to be of one
+    assert.deepEqual(cards("Az Aquaforest tengeri sója, 22 kg: 32 500 Ft."), [sea22]);
+    assert.deepEqual(cards("Az Aquaforest tengeri sója, 10 kg: 32 500 Ft."), []);
+    assert.deepEqual(cards("Az Aquaforest tengeri sója 32 500 Ft."), []);
+    assert.deepEqual(cards("A Fauna aminosavas szere, az Amin 16 300 Ft."), [], "the name fits two packs");
+    assert.deepEqual(cards("Az Ultra Reef 140 jó választás."), [], "no price, no second sign");
+    // what stands before one price is not said of the next
+    assert.deepEqual(cards("Az Ultra Reef 140 ára 233 990 Ft, a másiké 274 900 Ft."), [u140]);
+    assert.deepEqual(cards("Az Ultra Reef 140 ára 233 990 Ft, az Ultra Reef Akula 160 ára 274 900 Ft."), [u140, akula160]);
+    assert.deepEqual(cards("Az Ultra Reef 160 (Akula) ára 274 900 Ft, a 200-600 literes 299 990 Ft."), [akula160], "a price without a maker of its own");
+    assert.deepEqual(cards("Van egy Nyos szer is, 8 000 Ft."), [], "a maker and a price, no type");
+    assert.ok(u160);
+    // a short name that begins several found names tells none of them
+    const flakes = ["Ocean Nutrition Spirulina Flakes - lemezes tengeri haleledel 34gr", "Ocean Nutrition Spirulina Flakes - lemezes tengeri haleledel 71gr"];
+    assert.deepEqual(of(flakes, "- **Ocean Nutrition Spirulina Flakes — 2 800 Ft:** jó."), []);
+    const trident = ["Neptune Systems Trident", "Neptune Systems Trident reagens szett (2 havi adag)"];
+    assert.deepEqual(of(trident, "- **Neptune Systems Trident reagens — 32 500 Ft:** jó."), []);
+    assert.deepEqual(of(trident, "A Neptune Systems Trident ára 335 000 Ft."), [trident[0]]);
+    assert.deepEqual(of(trident, "A Neptune Systems Trident reagens szett (2 havi adag) a Neptune Systems Trident készülékhez való."), trident);
+    const sea = ["Red Sea - NO3:PO4-X nitrát-foszfát kontroll 5000ml", "Red Sea Coral Pro Salt 20kg dobozos"];
+    assert.deepEqual(of(sea, "- **Red Sea Coral Salt 20 kg — 38 000 Ft:** jó."), []);
+  });
   it("the product the answer names, and not another one of the same maker (murena's picture 1440-21)", () => {
     const [amin, balls] = ["Fauna Marin AMIN 250ml - aminosav, koralltáp", "Fauna Marin - Bacto Reef Balls - baktériumkultúra 250ml"];
     const answer = "A **Fauna Marin AMIN 250 ml** koralloknak szánt aminosav- és vitamin-kiegészítő. Bruttó ára **16 300 Ft**.";
@@ -742,7 +797,9 @@ describe("the products an answer is about", () => {
     const dosers = ["Aqua Medic ReefDoser EVO - 1 csatornás", "Aqua Medic ReefDoser EVO 3 - 3 csatornás"];
     assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 ára 90 000 Ft."), [dosers[1]]);
     assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 drágább, mint az Aqua Medic ReefDoser EVO ."), dosers);
-    assert.deepEqual(of(cubes, "A Neptunian Cube két színben van."), cubes);
+    // the name fits two: neither, unless the customer asked about them (acrobot 81076)
+    assert.deepEqual(of(cubes, "A Neptunian Cube két színben van."), []);
+    assert.deepEqual(of(cubes, "A Neptunian Cube két színben van.", cubes), cubes);
   });
   it("those it names, else those the customer named, else the only one, else none", () => {
     const two = ["Reef Salt 22kg - só", "Reef Salt+ 22kg - só"];
