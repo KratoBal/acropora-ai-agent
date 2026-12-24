@@ -156,6 +156,33 @@ const isGivenCount = (s: string) => DOSING_VERB.test(s) || ACCUSATIVE_COUNT.test
 const PER_VOLUME = new RegExp(`${NUM}\\s*(?:l|ltr|liter|litre)-?(?:enkent|re|ra|hez)\\b`);
 
 /**
+ * AN AMOUNT WITH NO UNIT THAT THE RULES ABOVE DO NOT SEE (barracuda, #183): written out ("Naponta ötöt adj.", "100 literre öt elég."), a digit that is only called enough ("Naponta 3
+ * elég."), or a measure of the hand ("Naponta kortynyit"). Next to a period or an amount per volume it is a dose when it is the thing given: in the accusative, or where the
+ * sentence, or its half, ends on it or says that it is enough. "Két alkalommal", "háromszor", "öt fok" are none of these. "Hét" is the week, and it counts only in a longer number;
+ * "hat" is a verb and "fel" is "up" too ("hogyan hat", "jegyezd fel"), and they count right after the period or the volume.
+ */
+const TENS = "(?:tizen|huszon|(?:harminc|negyven|otven|hatvan|hetven|nyolcvan|kilencven)-?)";
+const ENOUGH = "(?:is |a |mar )?(?:(?:eleg|elegendo|kell|jut|jar|javasolt|ajanlott|szukseges)\\b|jo\\s*(?:[.,;!?)]|$))";
+const GIVEN_COUNT = new RegExp(
+  `\\b(?:${TENS}?(?:egyet|kettot|harmat|negyet|otot|hatot|nyolcat|kilencet)|${TENS}hetet|tizet|huszat|harmincat|(?:negyven|otven|hetven|kilencven)et|(?:hatvan|nyolcvan)at|szazat|ezret|(?:mas)?felet|negyedet|(?:dupla|tripla)jat)\\b|` +
+    // "28 °C-ot," is an ending, not a five
+    `(?<!(?:\\b[a-z]{1,2}|\\d)-)\\b(?:${TENS}?(?:egy|ketto|harom|negy|ot|nyolc|kilenc)|${TENS}(?:hat|het)|tiz|husz|harminc|(?:negy|ot|het|kilenc)ven|(?:hat|nyolc)van|szaz|ezer|masfel|(?<=\\b(?:napi|naponta|heti|hetente|literre) )(?:fel|hat)|(?:dupla|tripla)ja)(?=\\s*(?:[.,;!?)]|$|${ENOUGH}))|` +
+    `(?:(?<![a-z])${NUM}|[\u00bc-\u00be])\\s+${ENOUGH}|\\beleg(?:endo)?\\s+${NUM}\\s*(?:[.,;!?)]|$)|\\b(?:korty|csipet|loccs|lottyint|marek|marok|pipettanyi|(?:dupla|tripla)zd\\b)`
+);
+/**
+ * "Adj bele bőven": the vague word right beside the verb that puts it in. Anywhere else in the sentence it says something else ("pótold az elpárolgott vizet, ez sokat segít",
+ * "kicsit ingadozik"), and "pótol" and "tölt" are not these verbs: they are the evaporated water's (barracuda, #184).
+ */
+const PUTS_IN = "(?:adagol(?!as|o)[a-z]*|ad[jd][a-z]*|teg[yd][a-z]*|onts[a-z]*|csepegtes[a-z]*|cseppents[a-z]*)";
+const VAGUE_WORD = "(?:boven|bosegesen|keveset|kicsit|sokat|amennyi)";
+const INTO_IT = "(?:(?:bele|belole|hozza)\\s*,?\\s*)?";
+const VAGUE_GIVEN = new RegExp(`\\b${VAGUE_WORD}\\s+${INTO_IT}${PUTS_IN}\\b|\\b${PUTS_IN}\\s*,?\\s*${INTO_IT}${VAGUE_WORD}\\b`);
+/** "Hetente a víz negyedét cseréld le", "két teszt közül válassz egyet": a part of the water, or one of several. Where a dosing verb is there too, the number may be the dose. */
+const NO_GIVING = /\b(?:cserel[a-z]*|(?:viz|reszviz)csere[a-z]*|kozul)\b/;
+const PART_OR_ONE = /\b(?:egyet|felet|negyedet)\b/g;
+const givenWithoutUnit = (s: string) => VAGUE_GIVEN.test(s) || GIVEN_COUNT.test(NO_GIVING.test(s) && !DOSING_VERB.test(s) ? s.replace(PART_OR_ONE, " ") : s);
+
+/**
  * THE OPERANDS OF A SUM OF PURE NUMBERS ARE ARITHMETIC, NOT A DOSE ("2,5 × 7 = 17,5 liter", "2,5 x 7 = 17,5"): two numbers and a multiplication sign that
  * an equals sign and a number follow. ONLY THE LEFT SIDE IS TAKEN OUT, the result stays (barracuda on #122): "2 × 5 = 10-et" is still a dose, its "10-et" is a
  * counted thing given, and a first version that took the result too let it through. A result with a unit ("= 10 csepp") keeps its unit word and amount;
@@ -756,6 +783,9 @@ export function guardAnswerDoses(
     const dose =
       amounts.length > 0 ||
       (UNIT_WORD.test(s.replace(EQUIPMENT_PUMP, " ")) && (volumes.length > 0 || periods.length > 0));
+    // a sentence with a unit needs the full match below in any case
+    if (!dose && (periods.length > 0 || PER_VOLUME.test(s)) && givenWithoutUnit(s))
+      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "given-count", sentence: raw.trim() };
     if (
       !dose ||
       (REACH.test(s) && periods.length === 0 && !givesAnAmount(s, amounts.length)) ||
