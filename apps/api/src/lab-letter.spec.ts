@@ -52,7 +52,10 @@ describe("the lab letter request", () => {
 
   it("accepts the Hungarian way of writing the letter's own number", () => {
     for (const [letter, draft] of [
-      ["1,250", "1250 és 1 250"],
+      ["1,250", "1250, 1 250 és 1.250"],
+      ["7.958 mg", "7,958 mg vagy 7.958 mg"],
+      ["1.250 mg", "1,25 mg"],
+      ["1.000 mg", "1 mg"],
       ["1250", "1 250 és 1.250"],
       ["1626164.4", "1 626 164,4"],
       ["1,626,164.4", "1626164,4"],
@@ -67,6 +70,9 @@ describe("the lab letter request", () => {
     for (const [letter, draft, added] of [
       ["1.5 ml", "15 ml", "15"],
       ["1,250 counts", "1,25", "1.25"],
+      ["1,250 counts", "1,250", "1.25"],
+      ["7.958 mg", "7958 mg", "7958"],
+      ["7.958 mg", "7 958 mg", "7958"],
       ["1250", "125", "125"],
       ["on 14.12.2026", "2026. december 15.", "15"],
       ["three weeks", "3 hét", "3"]
