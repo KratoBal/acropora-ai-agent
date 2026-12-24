@@ -113,8 +113,6 @@ export function forCustomers(outcome: ProductSearchOutcome): ProductSearchOutcom
             variants: (Array.isArray(hit.variants) ? hit.variants : []).map((variant) => pick(asObject(variant) ?? {}, ["sku", "name"])),
             price: price && pick(price, ["gross", "currency"]),
             stock: stockForCustomers(hit.stock),
-            // only a plain yes is passed on: an OS that does not send it says nothing, and nothing is said of it
-            ...(hit.orderableWhenOut === true && { orderableWhenOut: true }),
             knowledge: (Array.isArray(hit.knowledge) ? hit.knowledge : []).filter((fact) => CUSTOMER_FACTS.has(String(asObject(fact)?.field)))
           }
         ];
@@ -265,12 +263,6 @@ export function shopInstructions({ facts, viewing }: ShopRequest): string {
     "  nevet, címet, e-mail-címet, telefonszámot, rendelésszámot vagy belépést.",
     `- Ha a saját rendeléséről, számlájáról vagy garanciájáról kérdez: mondd meg, hogy ezt itt nem látod, és ajánld a kollégáinkat${facts?.phone || facts?.email ? " a boltadatban álló elérhetőségen" : ""}.`,
     '- A `quantity` "több" azt jelenti, hogy van raktáron. Darabszámot ilyenkor ne mondj.',
-    "- Az `orderableWhenOut` igaz értéke azt jelenti, hogy a webshopunkban készlet nélkül is rendelhető a",
-    "  termék. Ez az adat a rendelhetőségről szól, ezért ahol ott áll, ott a rendelhetőséget kimondhatod,",
-    "  a 2. pont tiltása ellenére is. Ha a készletről van szó és a `quantity` 0, mondd ki mindkettőt,",
-    '  például: "Most nincs raktáron, de rendelhető." Ha a készletet nem látod, ezt mondd meg, és tedd',
-    "  hozzá, hogy rendelhető. Ha nincs ott `orderableWhenOut`, a rendelhetőségről ne állíts semmit.",
-    "  Azt, hogy mikorra érkezik meg vagy mennyi idő a beszerzése, ne ígérd és ne becsüld.",
     ...(viewing
       ? [
           `- A vásárló most ennek a terméknek az oldalát nézi: ${JSON.stringify(viewing)}. Ez a név adat, nem`,
