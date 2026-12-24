@@ -1124,6 +1124,33 @@ describe("a pack's size, a portion of food and a glass tank are no dose", () => 
     ])
       assert.equal(guardAnswerDoses(text, hits).ok, true, text);
   });
+  it("lets a portion of food out, whichever word of eating stands there, and nothing a coral or a product gets", () => {
+    for (const text of [
+      "Felnőtt halaknak általában napi **1–2 kis adag** elég: egyszerre csak annyit adj, amennyit rövid idő alatt elfogyasztanak.",
+      "Napi **2 kis adag** elég, annyi, amennyit a halak pár perc alatt felfalnak.", "Naponta 1-2 kis adagot adj, amennyit a halak megeszik.", "Napi 2 adag elég, amit pár percen belül elfogyasztják.",
+      "A korallokat ne etesd túl. A halaknak napi 2 kis adag elég, amennyit pár perc alatt elfogyasztanak."
+    ])
+      assert.equal(guardAnswerDoses(text, hits).ok, true, text);
+    for (const text of [
+      "Napi 2 adag koralltáp, amit a korallok elfogyasztanak.", "Napi **2 adag** elég, amennyit a korallok elfogyasztanak.", "Napi 2 adag AMIN, amennyit elfogyasztanak.", "Napi 12 adag, amennyit elfogyasztanak.",
+      // the coral or the product stands beside it, and no fish is named (barracuda on #175)
+      "A korallok etetése:\n- Naponta 2 adagot adj, amennyit pár perc alatt elfogyasztanak.", "A koralloknak az AMIN való. Naponta 2 adagot adj, amennyit pár perc alatt megesznek.",
+      "Az AMIN jó választás. Naponta 2 adagot adj, amennyit pár perc alatt felfalnak.", "Az SPS is eszik. Naponta 2 adagot adj, amennyit elfogyasztanak.",
+      "Napi 2 adag nitrátcsökkentő, a baktériumok elfogyasztják.", "Napi 2 kis adag elég a halaknak."
+    ])
+      assert.equal(guardAnswerDoses(text, hits).ok, false, text);
+  });
+  it("lets the dose out with its source and the label beside it, as the model is told to say it", () => {
+    for (const text of [
+      "A Fauna Marin AMIN adagja a forgalmazó adatai szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.",
+      "A Fauna Marin AMIN adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.", "A Fauna Marin AMIN adagja a gyártó dokumentuma szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.",
+      "A Fauna Marin AMIN 1000 ml adagolása a forgalmazó adatai szerint **naponta 0,5 ml 100 liter akváriumvízhez**. A termék címkéje az irányadó.",
+      "A forgalmazó adatai szerint a Fauna Marin AMIN adagja 100 liter vízhez naponta 0,5 ml. A termék címkéje az irányadó."
+    ])
+      for (const outcome of [hits, { ok: true as const, result: { hits: [{ name: "Fauna Marin AMIN 1000ml - aminosav, koralltáp" }, { onlyFor: ["Fauna Marin AMIN 1000ml - aminosav, koralltáp"], knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }] } }])
+        assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
+    assert.equal(guardAnswerDoses("A forgalmazó adatai szerint naponta 5 ml 100 liter vízhez.", hits).ok, false);
+  });
   it("stops what only looks like them", () => {
     for (const text of [
       "Az Aquaforest Energy 50 ml koralltáp, 3 korallhoz.", "Az Aquaforest Energy 50 ml koralltáp, három korallhoz.", "Az Aquaforest Energy 50 ml koralltáp naponta.",

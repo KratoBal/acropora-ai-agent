@@ -699,6 +699,15 @@ describe("a provider slowdown measured on the model call", () => {
     assert.equal(measuredProviderSlowdown((before as { results: unknown }).results, two.results, 1), null);
   });
 
+  it("the products with an unreviewed dose are read from the answer, and only when there are any", async () => {
+    for (const doseUnreviewed of [["Fauna Marin AMIN 1000ml"], undefined]) {
+      const fetchImpl = (async () =>
+        new Response(JSON.stringify({ conversationId: "c", messageId: "m", answer: "Naponta 0,5 ml.", model: "m", ...(doseUnreviewed ? { doseUnreviewed } : {}) }), { status: 200 })) as unknown as typeof fetch;
+      const reply = await httpSender({ baseUrl: "http://teszt", token: "teszt", clientKey: "question-set-run", fetchImpl })({ message: "És hogyan adagoljam?" });
+      assert.deepEqual(reply.ok ? reply.doseUnreviewed : "hiba", doseUnreviewed);
+      assert.equal("doseUnreviewed" in reply, doseUnreviewed !== undefined);
+    }
+  });
   it("modelTimingOf: whole non-negative numbers, a missing count null, anything else null", () => {
     assert.deepEqual(modelTimingOf({ modelMs: 28_000, inputTokens: 3000, outputTokens: 900 }), { modelMs: 28_000, inputTokens: 3000, outputTokens: 900 });
     assert.deepEqual(modelTimingOf({ modelMs: 5, inputTokens: null, outputTokens: null }), { modelMs: 5, inputTokens: null, outputTokens: null });

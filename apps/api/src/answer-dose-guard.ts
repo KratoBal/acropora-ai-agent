@@ -281,8 +281,16 @@ const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
  * eat up, and every word of it is on this list: a product, a coral, a unit or a water volume is not.
  */
 const FEEDING =
-  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|felnott(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|megesz(?:ik|nek))$/;
-const isFeeding = (s: string): boolean => /\bmegesz(?:ik|nek)\b/.test(s) && (s.match(/[a-z]+/g) ?? []).every((word) => FEEDING.test(word)) && !/\d{2}/.test(s);
+  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|felnott(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre)$/;
+/** "megesznek", "elfogyasztanak" (stopped on 2026-12-24 with gpt-6.2-sol), "felfalnak". */
+const EATS_UP = /^(?:(?:meg|fel)esz(?:ik|nek|i)|(?:el)?fogyaszt(?:anak|jak|ja)|felfal(?:nak|jak|ja)?)$/;
+const FISH = /\bhal(?:ak|aknak|nak|at|akat)?\b/;
+/** `answer`: corals eat too, so a portion that does not say it is the fish's is one only where no coral and no found product is spoken of (barracuda on #175). */
+function isFeeding(s: string, answer: string, names: readonly string[]): boolean {
+  if (!FISH.test(s) && (/korall|polip|\b[sl]ps\b/.test(fold(answer)) || saysAnyOf(answer, names))) return false;
+  const words = s.match(/[a-z]+/g) ?? [];
+  return words.some((word) => EATS_UP.test(word)) && words.every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(s);
+}
 const INTO_THE_WATER = /\b(?:akvarium(?:od)?ba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
@@ -645,7 +653,7 @@ export function guardAnswerDoses(
     // leaves. Any amount, and any unit word next to a volume or a period, is a
     // dose statement (a pack's reach without a period aside), and it passes
     // only as a FULL, digit match below.
-    if (isFeeding(s)) continue;
+    if (isFeeding(s, answer, writtenNames)) continue;
     if (OTHER_UNIT.test(s) && (volumes.length > 0 || periods.length > 0))
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     const rest = s.replace(VOLUME, " ");

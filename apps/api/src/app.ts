@@ -45,7 +45,8 @@ import { doseGuardDebugOn, namesDoseSentenceTo } from "./question-set-client.js"
 import { NO_PRODUCT_CONTEXT_INSTRUCTIONS } from "./no-product-context.js";
 import {
   productContextInstructions,
-  productContextSummary
+  productContextSummary,
+  unreviewedDoses
 } from "./product-context.js";
 import {
   DOSING_EXTRACTION_INSTRUCTIONS,
@@ -1271,6 +1272,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         result: doseGuard
       } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
       if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
+      const doseUnreviewed = doseGuard.ok && doseGuard.doseStatements > 0 ? unreviewedDoses(productSearch) : [];
+      if (doseUnreviewed.length > 0) request.log.info({ doseUnreviewed }, "the answer tells a dose that no colleague has reviewed yet");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
       // runs nothing; `log` reports and leaves the answer; `enforce` replaces it.
       // Read on the model's own text, so a dose fallback does not hide a link.
@@ -1391,6 +1394,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * (`os-user:<id>`) never gets the field, switch or no switch.
          */
         ...(namesDoseSentenceTo(debugKey) && doseTalkLeftOut > 0 ? { doseTalkLeftOut } : {}),
+        ...(namesDoseSentenceTo(debugKey) && doseUnreviewed.length > 0 ? { doseUnreviewed } : {}),
         ...(namesDoseSentenceTo(debugKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
         /**
          * THE ANSWER BEFORE A GUARD REPLACED IT: its size (two numbers, task t-20261117-csere-elotti-meret; acrobot 55186) and, since acrobot 58812,
