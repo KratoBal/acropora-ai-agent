@@ -135,7 +135,7 @@ describe("a dose in grams or kilos", () => {
       "Emeld 5 g sóval 100 literre.",
       "20 liter vízben oldj fel 700 g sót, majd 5 g sót.",
       "20 liter vízben oldj fel 700 g sót, majd 1 liter vízben.",
-      "20 liter vízben oldj fel 700 g sót, majd 3-at.",
+      "20 liter vízben oldj fel 700 g sót, majd keverj el 3.",
       // what a list of forbidden words let out (barracuda on #193)
       "Adj napi 700 g sót 20 literhez.",
       "Heti 700 g sót 20 literhez.",
