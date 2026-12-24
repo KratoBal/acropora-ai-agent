@@ -90,8 +90,19 @@ export function asksOnlyAbout(question: string, names: readonly string[]): boole
   return unknown.length === 0 || names.some((name) => unknown.every((word) => isWordOf(wordsOf(name), word)));
 }
 
+/**
+ * "És SPS korallokhoz mennyi kell?" names whom it is for, not another product, WHEN IT ASKS HOW MUCH. "És SPS korallokhoz mit adjak?" asks for one, and so does "van SPS
+ * korallokhoz?": there the corals stay in the question.
+ */
+const FOR_CORALS = /(?<![a-z])(?:(?:az?|sps|lps|lagy|kemeny|koves|puha)\s+(?:es\s+(?:sps|lps|lagy|kemeny|koves|puha)\s+)?)?korall(?:ok|jaim|jaink)?(?:hoz|nak|ra|ba)(?![a-z])/g;
+const HOW_MUCH_FOR = /(?<![a-z])(?:mennyit?|hany (?:ml|csepp[a-z]*)|milyen gyakran|hanyszor)(?![a-z])/;
+const ASKS_FOR_ONE = /(?<![a-z])(?:mit|mi|van|vannak|melyik[a-z]*|kaphat[a-z]*|ajanl[a-z]*)(?![a-z])/;
+const isForCorals = (plain: string): boolean => HOW_MUCH_FOR.test(plain) && !ASKS_FOR_ONE.test(plain) && plain.search(FOR_CORALS) >= 0;
 /** The question without its counts, its money and its tank: "200 literes akváriumhoz" is no pack. */
-const plainOf = (question: string): string => NO_SIZE.reduce((text, pattern) => text.replace(pattern, " "), fold(question));
+const plainOf = (question: string): string => {
+  const plain = fold(question);
+  return NO_SIZE.reduce((text, pattern) => text.replace(pattern, " "), isForCorals(plain) ? plain.replace(FOR_CORALS, " ") : plain);
+};
 
 /** A word that may stand beside "kiszerelés" without naming anything. */
 const PACK_WORDS = new Set("nagy nagyobb legnagyobb kicsi kis kisebb legkisebb masik tobbi mas".split(" "));
@@ -140,7 +151,7 @@ export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withou
 /** The question speaks of dosing: by a word of it, or by the water it asks an amount for ("300 literre mennyi kell?"). */
 const ASKS_A_DOSE = /(?<![a-z])(?:adag[a-z]*|mennyi[a-z]* (?:adj|tegy|onts|cseppents|hasznalj)[a-z]*|hany (?:ml|csepp[a-z]*)|(?:milyen gyakran|hanyszor|naponta|hetente|naponkent|hetenkent) (?:adj|tegy|onts|cseppents|hasznalj|kell)[a-z]*)(?![a-z])/;
 const asksADose = (question: string): boolean =>
-  ASKS_A_DOSE.test(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
+  ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
 
 /**
  * THE EARLIER PRODUCT'S DOSE, FOR A FOLLOW-UP THAT ASKS IT (acrobot 80353): "És hogyan adagoljam?" after the AMIN got the refusal, though its maker's dose is known.
@@ -151,12 +162,23 @@ const asksADose = (question: string): boolean =>
  * and no follow-up of the measurement of 2026-12-24 could be answered. The OS has no link between packs (each is a product of its own), so they are paired by their
  * name without size and packing (`isSameProduct`: measured, no two different products) AND by the brand. A pack that says another dose, or another mode, on any source and of any
  * brand, takes the dose away; and the asked pack has to say this dose itself.
+ *
+ * THE OTHER PACKS ARE SEARCHED FOR, by the name without its size: "AMIN 1000ml" finds the 1000 ml one alone, so the first version, tested with all three in one list, released
+ * nothing in nine of nine answers (2026-12-24, 57bbc0cc). When that search does not run, a pack with another dose could not be seen, so there is no dose either.
  */
-function doseOfOneProduct(found: ProductSearchOutcome, question: string, since: readonly string[], message: string): TurnSearch["dose"] {
+async function doseOfOneProduct(
+  found: ProductSearchOutcome,
+  question: string,
+  since: readonly string[],
+  message: string,
+  search: typeof searchProducts
+): Promise<TurnSearch["dose"]> {
   if (!found.ok || !asksADose(message)) return undefined;
   const names = productMeant(question, hitNames(found));
   if (names === null || ![...since, message].every((asked) => names.every((name) => asksOnlyAbout(asked, [name])))) return undefined;
-  const hits = (found.result as { hits: { name?: unknown; brand?: unknown; knowledge?: unknown }[] }).hits;
+  const packs = await search({ query: lineName(names[0]!) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
+  if (!packs.ok) return undefined;
+  const hits = [found, packs].flatMap(({ result }) => (result as { hits?: { name?: unknown; brand?: unknown; knowledge?: unknown }[] }).hits ?? []);
   const isMeant = (hit: { name?: unknown }) => names.includes(String(hit?.name ?? ""));
   const brands = new Set(hits.filter(isMeant).map((hit) => hit.brand));
   const doses = new Set<unknown>();
@@ -218,7 +240,8 @@ export async function searchProductsForTurn(
   const own = classifyProductContext(outcome);
   // the outage of its own search is said, not searched away
   if (own !== "empty" && own !== "hits") return { outcome, fromEarlierQuestion: false };
-  if (own === "hits" && asks === "product") {
+  // with nothing asked before it, "SPS korallokhoz mennyi kell?" can only be about what it finds itself
+  if (own === "hits" && (asks === "product" || (isFirst(earlier) && isForCorals(fold(message))))) {
     const found: TurnSearch = { outcome, fromEarlierQuestion: false };
     if (isFirst(earlier) || hitNames(outcome).some((name) => asksOnlyAbout(message, [name]))) return found;
     if (isNamedIn(message, hitNames(outcome))) return { ...found, withoutDoses: true };
@@ -240,7 +263,7 @@ export async function searchProductsForTurn(
     }
     if (state !== "hits" || !after.every((asked) => asksOnlyAbout(asked, hitNames(found)))) break;
     if (packAsked === null) {
-      const dose = doseOfOneProduct(found, question, after, message);
+      const dose = await doseOfOneProduct(found, question, after, message, search);
       return { outcome: found, fromEarlierQuestion: true, ...(dose === undefined ? {} : { dose }) };
     }
     const packs = await otherPacks(found, question, packAsked, search);
@@ -254,14 +277,17 @@ export async function searchProductsForTurn(
 
 /**
  * What a food or an additive may be called without its name saying it. A test, a set, a lamp or a pump is not here: "Kalium teszt" is another article than the Kalium, and had its
- * price and dose (barracuda on #174).
+ * price and dose, and a "jódadalék" is not any additive (barracuda on #174).
  */
-const KIND_OF_PRODUCT = /(?:tap|taplalek|eleseg|aminosav|vitamin|adalek|kiegeszito|keszitmeny)$/;
+const KIND_OF_PRODUCT = /^(?:(?:korall|hal|garnela|rak|plankton)?(?:tap|taplalek|eleseg)|aminosav|vitamin|adalek|kiegeszito|keszitmeny)$/;
 /**
  * The letter of "Ion-X A" and "Component A", which is a capital right after a word of the product's name. Any other "A" is the article: "Szia! A Modern Reef Ion-X ioncserélő
  * gyanta" says neither the A nor the B (barracuda on #174).
  */
 const saysLetterA = (question: string, line: ReadonlySet<string>): boolean => [...question.matchAll(/([\p{L}\d]+)[ \t-]+A(?![\p{L}\d])/gu)].some(([, before]) => line.has(fold(before!)));
+/** "ion-x a gyanta" may say the A, and "az ion-x a boltban" does not: with a small letter it is not decided for them. */
+const mayName = (question: string, name: string): boolean =>
+  lineOf(name).has("a") && [...fold(question).matchAll(/([a-z0-9]+)[ \t-]+a(?![a-z0-9])/g)].some(([, before]) => lineOf(name).has(before!));
 /** Does the question say the whole name of the product? "Bio S" does it for the Bio S, and not for the Pro Bio S. */
 const saysWholeName = (question: string, name: string): boolean =>
   [...lineOf(name)].every((word, _index, line) =>
@@ -320,7 +346,7 @@ async function otherPacks(
     // without a size every pack is asked for, and the earlier question may have found only some of them
     return { outcome: sizes.size > 0 && classifyProductContext(here) === "hits" ? here : await bySearch(base) };
   }
-  if (products.length === 0 || products.length > PRODUCTS_TRIED || sizes.size === 0) return null;
+  if (products.length === 0 || products.length > PRODUCTS_TRIED || sizes.size === 0 || products.some(([name]) => mayName(question, name!))) return null;
   const packs = await Promise.all(products.map(([base]) => bySearch(base!)));
   const failed = packs.find((pack) => !pack.ok);
   if (failed) return { outcome: failed };

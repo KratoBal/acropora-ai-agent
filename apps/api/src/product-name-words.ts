@@ -85,7 +85,7 @@ const DOSE_SENTENCE_WORDS = new Set(
   adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
   napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
   kell mennyiseg mennyisege gyakorisag gyakorisaga belole altalaban
-  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott
+  javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott termekoldal termekoldalunk termekoldalunkon cimke cimkeje cimken cimkejen szereplo
   gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
   liter literre literhez literenkent ml csepp viz vizhez akvariumvizre akvariumvizhez akvariumvizenkent akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
   sps lps koralltap aminosav`

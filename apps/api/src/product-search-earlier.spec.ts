@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
-import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
+import { buildApp, type AppDependencies, type AppLogger, type ConversationStore } from "./app.js";
 import { DOSE_GUARD_FALLBACK, guardAnswerDoses } from "./answer-dose-guard.js";
 import { EARLIER_DOSE_RULE, EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, MISSING_PACK_INSTRUCTIONS, PACK_OF_ONE_RULES, PRODUCT_CONTEXT_OPEN, classifyProductContext } from "./product-context.js";
 import { EARLIER_SEARCH_TIMEOUT_MS, asksOnlyAbout, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
@@ -234,6 +234,13 @@ describe("the search of a question that names no product", () => {
       }
     });
 
+    it("a small a after the name may be the letter, so the B is not chosen for its size", async () => {
+      for (const said of ["mennyibe kerül a modern reef ion-x a gyanta 10ml?", "Mennyibe kerül a gyanta, a Modern Reef Ion-X a boltban, 10ml?"]) {
+        const { search } = catalogue({ [said]: many("Modern Reef Ion-X B gyanta 10ml", "Modern Reef Ion-X A gyanta 10ml"), "Modern Reef Ion-X B gyanta": many("Modern Reef Ion-X B gyanta 50ml") });
+        assert.deepEqual(await searchProductsForTurn("És az 50 ml-es?", [said], search), unclear, said);
+      }
+    });
+
     /*
       THE SEARCH READS THE DESCRIPTIONS TOO. Measured 2026-12-24 on the shop's catalogue: after "Trace 1" and "Cink" it found the Trace 2 and the ONE4REEF alone, and their price
       was given for the asked one's other pack. RED IF a hit is taken whose name lacks a word that is no kind of product; or a coral food is refused for being called one.
@@ -243,6 +250,7 @@ describe("the search of a question that names no product", () => {
         ["Mennyibe kerül a Fauna Marin Trace 1 Metallic 250ml?", "Fauna Marin Trace 2 Metallic", "Fauna Marin Trace 2 Metallic"],
         ["Mennyibe kerül a Modern Reef Cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
         ["mennyibe kerül a modern reef cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
+        ["Mennyibe kerül az Aquaforest jódadalék 250ml?", "Aquaforest Kalium", "Aquaforest Kalium"],
         ...["teszt", "lámpa", "pumpa", "tartó"].map((article) => [`Mennyibe kerül az Aquaforest Kalium ${article} 250ml?`, "Aquaforest Kalium", "Aquaforest Kalium"] as const)
       ] as const) {
         const knowledge = [{ field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }, { field: "dosing", value: "1 ml/100 L/day", source: "MANUFACTURER_PAGE" }];
@@ -435,13 +443,48 @@ describe("the search of a question that names no product", () => {
         assert.deepEqual([turn.dose, out], [undefined, false]);
       });
     it("a follow-up's own hits lend their dose only when they hold every word of the question", async () => {
-      const food = "És SPS korallokhoz mennyi kell?", named = "És a Vitalis SPS Coral food adagolása?";
+      const food = "És SPS táphoz mennyi kell?", named = "És a Vitalis SPS Coral food adagolása?";
       const vitalis = found(["Vitalis SPS Coral food 50g", FIXED]);
       for (const [question, dose] of [[food, false], [named, true]] as const) {
         const { turn, out } = await ask(question, found([amin, FIXED]), [AMIN], { [question]: vitalis });
         assert.deepEqual([turn.outcome, turn.fromEarlierQuestion, out], [vitalis, false, dose], question);
       }
       assert.equal((await ask(food, found(), [], { [food]: vitalis })).out, true, "a first question is as it was");
+      const corals = "SPS korallokhoz mennyi kell?";
+      assert.deepEqual((await ask(corals, found(), [], { [corals]: vitalis })).turn.outcome, vitalis, "and so is one for corals");
+    });
+    /*
+      FOR WHOM IT IS ASKED (acrobot 80610: three of three answers had no dose). RED IF "SPS korallokhoz" is taken for another product where the question asks how much, or a question for a
+      product ("mit adjak SPS korallokhoz?") gets the earlier one.
+    */
+    it("may be said when it is asked for corals, and a product for corals is another question", async () => {
+      const vitalis = found(["Vitalis SPS Coral food 50g", FIXED]);
+      for (const question of ["És SPS korallokhoz mennyi kell?", "És az LPS korallokhoz mennyit adjak?", "És SPS és LPS korallokhoz milyen gyakran adjam?", "Lágy korallokhoz hány ml kell?", "És a korallokhoz mennyi kell?"]) {
+        const { turn, out } = await ask(question, found([amin, FIXED]), [AMIN], { [question]: vitalis });
+        assert.deepEqual([turn.dose?.names, turn.fromEarlierQuestion, out], [[amin], true, true], question);
+      }
+      for (const question of ["És SPS korallokhoz mit adjak?", "És SPS korallokhoz mit adjak, és mennyit?", "És SPS korallokhoz van?", "És SPS korallokhoz mennyibe kerül?", "És a kalkwasser SPS korallokhoz mennyi kell?", "És mennyi SPS korall kell?", "És SPS korallokhoz melyik kell, és mennyi?"])
+      {
+        const { turn, out } = await ask(question, found([amin, FIXED]), [AMIN]);
+        assert.deepEqual([out, turn.fromEarlierQuestion], [false, false], question);
+      }
+    });
+    /*
+      THE SIZE IN THE QUESTION HIDES THE OTHER PACKS (measured 2026-12-24 on 57bbc0cc, nine of nine: "AMIN 1000ml" finds the 1000 ml one only, and the maker's source stands on the
+      other two). RED IF the packs are not searched for by the name, or one with another dose is not seen, or the dose goes out though that search did not run.
+    */
+    it("looks for the other packs by the name without the size", async () => {
+      const said = (value: string, source: string) => [fact("dosingMode", "FIXED"), fact("dosing", value, source)];
+      const pack = (size: string, value: string, source: string) => ({ name: `Fauna Marin AMIN ${size} - aminosav, koralltáp`, brand: "Fauna Marin", knowledge: said(value, source) });
+      const [big, D] = [pack("1000ml", "0.5 ml/100 L/day", "SUPPLIER_PAGE"), "0.5 ml/100 L/day"];
+      const of = (...hits: object[]): ProductSearchOutcome => ({ ok: true, result: { hits } });
+      const byLine = async (first: object, line: ProductSearchOutcome) => (await ask(ASKS, of(first), [AMIN], { "Fauna Marin AMIN aminosav, koralltáp": line })).turn.dose;
+      assert.deepEqual(await byLine(big, of(big, pack("250ml", D, "MANUFACTURER_PAGE"))), { value: D, names: [amin] });
+      assert.equal(await byLine(big, of(big)), undefined);
+      const own = pack("1000ml", D, "MANUFACTURER_PAGE");
+      assert.deepEqual(await byLine(own, of(own)), { value: D, names: [amin] });
+      assert.equal(await byLine(own, of(own, pack("250ml", "1 ml/100 L/day", "SUPPLIER_PAGE"))), undefined, "another pack says another dose");
+      assert.equal(await byLine(own, outage), undefined, "the others could not be seen");
     });
   });
 
@@ -575,14 +618,18 @@ describe("what the model is handed for a follow-up question", () => {
       ]
     }
   };
-  const ask = async (question: string, { between = [], output = "Rendben.", product = tunzeWithDose, others = {} }: { between?: string[]; output?: string; product?: ProductSearchOutcome; others?: Record<string, ProductSearchOutcome> } = {}) => {
+  const ask = async (question: string, { between = [], output = "Rendben.", product = tunzeWithDose, others = {}, clientKey = "os-user:42" }: { clientKey?: string; between?: string[]; output?: string; product?: ProductSearchOutcome; others?: Record<string, ProductSearchOutcome> } = {}) => {
     globalThis.fetch = (async (url: string | URL) => {
       const q = new URL(String(url)).searchParams.get("q");
       const found = q === TUNZE ? product : (others[q ?? ""] ?? empty);
       return new Response(JSON.stringify(found.ok ? found.result : null), { status: 200 });
     }) as typeof fetch;
     let instructions = "";
+    const logged: string[] = [];
+    const write = (...entry: unknown[]) => void logged.push(JSON.stringify(entry));
+    const logger: AppLogger = { level: "info", fatal: write, error: write, warn: write, info: write, debug: write, trace: write, silent: write, child: () => logger };
     const app = buildApp({
+      logger,
       conversations: {
         createConversation: async () => "6f1d0a2c-1b7e-4a3f-9c2d-8b5e4f7a1c30",
         conversationBelongsToClient: async () => true,
@@ -612,12 +659,12 @@ describe("what the model is handed for a follow-up question", () => {
       const response = await app.inject({
         method: "POST",
         url: "/v1/chat",
-        headers: { authorization: "Bearer kovetokerdes-teszt-kulcs", "x-client-key": "os-user:42" },
+        headers: { authorization: "Bearer kovetokerdes-teszt-kulcs", "x-client-key": clientKey },
         payload: { message: question }
       });
       assert.equal(response.statusCode, 200, response.body);
       const body = response.json() as { answer: string; productContext: Record<string, unknown> };
-      return { instructions, answer: body.answer, seen: body.productContext };
+      return { instructions, answer: body.answer, seen: body.productContext, body: body as Record<string, unknown>, logged: logged.filter((line) => line.includes("doseUnreviewed")) };
     } finally {
       await app.close();
     }
@@ -649,6 +696,31 @@ describe("what the model is handed for a follow-up question", () => {
     assert.deepEqual([confirmed.instructions.includes(EARLIER_DOSE_RULE), confirmed.answer], [true, output]);
     const unconfirmed = await ask("És hogyan adagoljam?", { output });
     assert.deepEqual([unconfirmed.instructions.includes(EARLIER_DOSE_RULE), unconfirmed.answer], [false, DOSE_GUARD_FALLBACK]);
+  });
+
+  /*
+    A DOSE NO COLLEAGUE HAS SEEN (acrobot 80628): the customer reads the source and the label, and we still know. RED IF the log or the runner's answer does not say it, if a customer's
+    answer does, or if it is said of a reviewed dose or of an answer without one.
+  */
+  it("an unreviewed dose is named in the log and to the question-set runner, never to the customer", async () => {
+    const fact = (field: string, value: string, confirmed: boolean) => ({ field, value, source: "MANUFACTURER_PAGE", confirmed });
+    const name = "Tunze Turbelle Nanostream 6045 Áramoltató";
+    const dosed = (confirmed: boolean): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name, knowledge: [fact("dosingMode", "FIXED", confirmed), fact("dosing", "0.5 ml/100 L/day", confirmed)] }] } });
+    const output = "A Tunze Nanostream adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.";
+    const runner = { clientKey: "question-set-run", output };
+    process.env.AI_DOSE_GUARD_DEBUG = "true";
+    try {
+      const told = await ask("És hogyan adagoljam?", { ...runner, product: dosed(false) });
+      assert.deepEqual([told.answer, told.body.doseUnreviewed, told.logged.length], [output, [name], 1]);
+      const customer = await ask("És hogyan adagoljam?", { output, product: dosed(false) });
+      assert.deepEqual(["doseUnreviewed" in customer.body, customer.logged.length], [false, 1]);
+      const reviewed = await ask("És hogyan adagoljam?", { ...runner, product: dosed(true) });
+      assert.deepEqual([reviewed.answer, "doseUnreviewed" in reviewed.body, reviewed.logged.length], [output, false, 0]);
+      const noDose = await ask("És hogyan adagoljam?", { ...runner, output: "Rendben.", product: dosed(false) });
+      assert.deepEqual(["doseUnreviewed" in noDose.body, noDose.logged.length], [false, 0]);
+    } finally {
+      delete process.env.AI_DOSE_GUARD_DEBUG;
+    }
   });
 
   it("a pack we did not find: the model is told that, not that the product is unknown", async () => {
