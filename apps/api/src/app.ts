@@ -129,7 +129,8 @@ import {
   withColleagueOffer
 } from "./request-prefilter-turns.js";
 import { safeErrorSummary } from "./redact.js";
-import { MAX_ANSWER_TOKENS, wholeAnswer } from "./answer-length.js";
+import { wholeAnswer } from "./answer-length.js";
+import { CHAT_REASONING_EFFORT_ENV, chatModel, reasoningOf, tokenDetails } from "./chat-model.js";
 import { DOSE_GUARD_FALLBACK, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
 import {
   LINK_GUARD_FALLBACK,
@@ -752,6 +753,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
    * that would have been cut with no HTTP answer now answers 504 `ai_chat_deadline`, which the OS names to the person.
    */
   const chatDeadline = chatDeadlineMs(limits.connectionTimeoutMs);
+  const { unknownEffort, ...atStart } = chatModel();
+  app.log.info({ chatModel: atStart }, "the model of the customer's answer");
+  if (unknownEffort !== null)
+    app.log.warn({ variable: CHAT_REASONING_EFFORT_ENV, value: unknownEffort.slice(0, 20), used: atStart.effort }, "unknown reasoning level, the default is used");
   /**
    * THE ACTIVE GLOSSARY, READ ONLY (card 7a5ea203, B3). The question-set runner reads its expectation for the abbreviation checks here, from
    * the server it measures, so the measurement follows the stored list (a glossary edit moves the expectation with the text). Token
@@ -1224,9 +1229,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // was told, not whatever the cache holds a second later (card 7a5ea203, B2).
       const glossaryNow = await glossary.current();
       const answerInstructionsVersion = instructionsVersionOf(glossaryNow.text);
+      // one reading for the call, the stored row and the reply
+      const chosen = chatModel();
       const modelStartedAt = Date.now();
       const response = await openai.responses.create({
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
+        model: chosen.model,
         instructions: chatInstructions(resolvedCustomer, productContext, {
           colleagueOfferActive: offerActive,
           contactRequestActive: contactFlow,
@@ -1234,7 +1241,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
           glossary: glossaryNow.text
         }),
         input: modelInput,
-        max_output_tokens: MAX_ANSWER_TOKENS,
+        ...reasoningOf(chosen),
+        max_output_tokens: chosen.maxOutputTokens,
         store: false
       }, { signal: deadline.signal });
       const modelMs = Date.now() - modelStartedAt;
@@ -1341,7 +1349,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         conversationId: activeConversationId,
         role: "assistant",
         content: answerText,
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
+        model: chosen.model,
         usage: readUsage(response),
         instructionsVersion: answerInstructionsVersion,
         glossaryVersion: glossaryNow.version,
@@ -1404,7 +1412,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
               modelTiming: {
                 modelMs,
                 inputTokens: readUsage(response)?.inputTokens ?? null,
-                outputTokens: readUsage(response)?.outputTokens ?? null
+                outputTokens: readUsage(response)?.outputTokens ?? null,
+                ...tokenDetails(response),
+                reasoningEffort: chosen.effort
               }
             }
           : {}),
@@ -1419,7 +1429,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
                 ownLinks: linkGuard.ownLinks,
                 ownProductPathLinks: linkGuard.ownProductPathLinks
               },
-        model: process.env.OPENAI_MODEL ?? "gpt-5.1",
+        model: chosen.model,
         /**
          * What this answer actually had in front of it.
          *

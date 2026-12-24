@@ -77,7 +77,7 @@ describe("the model call's own time and size", () => {
     // the model call's own time: at least the stand-in's delay, and no more than the whole request took
     assert.ok(timing.modelMs >= MODEL_DELAY_MS - 5, `modelMs ${timing.modelMs}`);
     assert.ok(timing.modelMs <= wholeMs, `modelMs ${timing.modelMs} over the whole ${wholeMs}`);
-    assert.deepEqual(Object.keys(timing).sort(), ["inputTokens", "modelMs", "outputTokens"]);
+    assert.deepEqual(Object.keys(timing).sort(), ["cachedInputTokens", "inputTokens", "modelMs", "outputTokens", "reasoningEffort", "reasoningTokens"]);
     // not stored: the row keeps what it kept (the usage counts it always had), and no timing
     assert.equal(stored.length, 1);
     assert.equal("modelTiming" in stored[0]!, false);
