@@ -241,6 +241,50 @@ describe("the shop's own price and availability", () => {
     }
   });
 
+  it("a sale is told as the page writes it, and none where the page writes none (acrobot 80962)", async () => {
+    const offer = { sku: "AMIN1000", variant: "", priceHuf: 11900, availability: "orderable" };
+    const told = async (previousPriceHuf?: unknown) => {
+      offers = () => Response.json({ offers: [{ ...offer, previousPriceHuf, discountPercent: 13 }] });
+      const body = { message: "Mennyibe kerül a Fauna Marin AMIN 1000ml?", history: [], viewing: AMIN.name, viewingOffers: [{ ...offer, previousPriceHuf }] };
+      assert.equal((await chat(body, { "x-client-key": "sale" })).statusCode, 200);
+      return asked[0]!.instructions;
+    };
+    const sale = await told(13800);
+    assert.match(sale, /"gross": 11900,\s+"currency": "HUF",\s+"previousLowest": 13800/);
+    assert.match(sale, /A lapon most ez áll: 11 900 Ft \(korábbi legalacsonyabb ár: 13 800 Ft\), rendelhető\./);
+    // none, not sent yet, no lower than the price now, or unreadable: the price stands alone
+    for (const none of [null, undefined, 11900, 9000, "13800"]) {
+      const instructions = await told(none);
+      assert.match(instructions, /"gross": 11900,\s+"currency": "HUF"\s+\}/, String(none));
+      assert.match(instructions, /A lapon most ez áll: 11 900 Ft, rendelhető\./, String(none));
+    }
+    const text = shopInstructions({ history: [] }).replace(/\s+/g, " ");
+    assert.match(text, /Ha van ott ár, de nincs mellette ilyen: a termék lapja nem jelöl árcsökkentést/);
+    // the shop did not answer in time: no price, and no word that there is no sale (barracuda on #189)
+    assert.match(text, /Ha ár sincs ott, azt se tudod, akciós-e: mondd, hogy most nem látod, és hogy a termék lapján látszik/);
+  });
+
+  it("a recommendation is chosen from thirty hits: what can be ordered, one pack of each (Balázs, 2026-12-24)", async () => {
+    const hit = (name: string, sku: string) => ({ ...AMIN, name, sku, brand: name.split(" ")[0]!, variants: [{ sku, name: null }], knowledge: [] });
+    const all = [hit("Aquaforest AF Amino Mix 10ml", "A10"), hit("Aquaforest AF Amino Mix 50ml", "A50"), hit("Nincs Amino 100ml", "N"), hit("Korallen-zucht Amino Acid 100ml", "K")];
+    const seen = async (message: string) => {
+      offers = (skus) => Response.json({ offers: skus.map((sku) => ({ sku, variant: "", priceHuf: 5000, previousPriceHuf: null, availability: sku === "N" ? "unavailable" : "orderable" })) });
+      assert.equal((await chat({ message, history: [] }, { "x-client-key": "variety" }, all)).statusCode, 200);
+      const { limit } = JSON.parse(String(calls[0]!.init.body)) as { limit?: string };
+      return [limit, all.filter(({ name }) => asked[0]!.instructions.includes(`"name": "${name}"`)).map(({ sku }) => sku).join(" ")];
+    };
+    assert.deepEqual(await seen("Ajánlj egy másik aminosav tápot korallokhoz."), ["30", "A10 K"]);
+    // a question about the product itself sees every pack, as before
+    assert.deepEqual(await seen("Mennyibe kerül az Aquaforest AF Amino Mix?"), [undefined, "A10 A50 N K"]);
+  });
+
+  it("one variant on sale: each has its own line, though the prices now are the same", async () => {
+    offers = () => Response.json({ offers: [{ sku: "A", variant: "fehér", priceHuf: 9000, previousPriceHuf: 12000, availability: "orderable" }, { sku: "B", variant: "fekete", priceHuf: 9000, previousPriceHuf: null, availability: "orderable" }] });
+    await chat({ message: "Mennyibe kerül a Fauna Marin AMIN 1000ml?", history: [] }, { "x-client-key": "sale" }, [{ ...AMIN, sku: "A", variants: ["A", "B"].map((sku) => ({ sku, name: null })) }]);
+    assert.equal(asked[0]!.instructions.split('"previousLowest"').length - 1, 1);
+    assert.equal(asked[0]!.instructions.split('"gross": 9000').length - 1, 2);
+  });
+
   it("the open page's price and mark are told with its name", async () => {
     const viewingOffers = [{ sku: "AMIN1000", variant: "", priceHuf: 19000, availability: "orderable" }];
     await ask({ message: "Mennyibe kerül?", viewing: AMIN.name, viewingOffers });
@@ -306,8 +350,8 @@ describe("the shop's own price and availability", () => {
         ...["karanténakváriumban", "korallok nélküli akváriumban", "garnéláktól mentes vízben", "kivéve ha garnélád van", "a garnéláknál kerülendő", "a rákok belehalnak", "toxikus a csigákra", "különben pusztulást okoz", "a túl sok algásodást okoz"].map(
           (condition) => [`${GOOD} Naponta 1 csepp 100 literre, ${condition}.`, QUESTION] as const
         ),
-        ...["Egy kupak is elég.", "Nálad ez kettő lenne.", "Három cseppnél már sok.", "Kezdd a felével.", "Két hét után duplázd meg.", "Este ugyanennyi."].map((rest) => [`${GOOD} Naponta 1 csepp 100 literre. ${rest}`, QUESTION] as const),
-        ...["AF Amino Mix dózis?", "Mennyi cseppet tegyek az AF Amino Mixből?", "Az AF Amino Mixből mennyit kell naponta?", "Hogyan használjam az AF Amino Mixet?"].map((asks) => [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, asks] as const),
+        ...["Egy kupak is elég.", "Nálad ez kettő lenne.", "Három cseppnél már sok.", "Kezdd a felével.", "Két hét után duplázd meg.", "Este ugyanennyi.", "Egy ml is elég.", "Fél ml elég.", "Egy pumpálás bőven elég.", "Kettőnél több sok.", "Hármat is bír."].map((rest) => [`${GOOD} Naponta 1 csepp 100 literre. ${rest}`, QUESTION] as const),
+        ...["AF Amino Mix dózis?", "Mennyi cseppet tegyek az AF Amino Mixből?", "Az AF Amino Mixből mennyit kell naponta?", "Hogyan használjam az AF Amino Mixet?", "Hogy kell használni az AF Amino Mixet?", "AF Amino Mix dosage?", "How much AF Amino Mix do I need?"].map((asks) => [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, asks] as const),
         ["Az AF Amino Mix-ből naponta 1 cseppet adj 100 literhez. Szívesen segítek.", QUESTION]
       ] as const) {
         const { answer, guard } = await tell([text], message);
@@ -607,7 +651,7 @@ describe("what a shop may send", () => {
   });
   it("a recommendation names products, and one that depends on the size of the tank only by our data (acrobot 80962)", () => {
     const text = shopInstructions({ history: [] }).replace(/\s+/g, " ");
-    assert.match(text, /nevezz meg belőle kettőt vagy hármat .* Csak utána kérdezz vissza/);
+    assert.match(text, /nevezz meg az adatblokk kérésére illő találataiból HÁRMAT, három különböző márkától, ha van annyi illő; .* azt, amelyikről eddig szó volt, ne ajánld\. Csak utána kérdezz vissza/);
     assert.match(text, /csak olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való/);
     assert.match(text, /A termék nevében álló szám nem ilyen adat/);
     assert.match(text, /a termék lapján vagy a kollégáinknál lehet megnézni/);
@@ -666,6 +710,14 @@ describe("the products an answer is about", () => {
       assert.deepEqual(of([...amino, min50, mins[0]!], answer), cards, answer);
     const rx = ["Blue Life Flatworm Rx 30ml - laposféreg elleni szer", "Blue Life - Coral Curry koralltáp 8g", "Blue life - Aiptasia Rx 15ml - üvegrózsa elleni szer"];
     assert.deepEqual(of(rx, "Laposféreg ellen a **Blue Life Flatworm Rx** való, a 30 ml-es 9 000 Ft."), [rx[0]]);
+    // the three foods of the test AI's answer (2026-12-24): as many cards as products
+    const foods = ["Blue Life - Coral Curry koralltáp 8g", "Polyp Lab - Reef Roids 37 g - prémium koralltáp", "Polyp Lab - Reef Roids 75 g - prémium koralltáp", "Aquaforest Growth Boost 35g -koralltáp"];
+    for (const curry of ["Blue Life Coral Curry koralltáp 8 g", "Blue Life Coral Curry 8 g"])
+      assert.deepEqual(of(foods, `- **Polyp Lab Reef Roids 37 g – 13 000 Ft:** planktonkeverék.\n- **${curry} – 5 000 Ft:** por.\n- **Aquaforest Growth Boost 35 g – 4 100 Ft:** dúsított koralltáp.`), [foods[0], foods[1], foods[3]], curry);
+    const free = ["Maxspect Nano-Tech Phosphree 250 ml -foszfátmegkötő", "Maxspect Jump Skimmer SK 200 lehabzó"];
+    assert.deepEqual(of(free, "- **Maxspect Nano-Tech Phosphree 250 ml – 9 000 Ft:** golyók."), [free[0]]);
+    // a maker and the kind name no product
+    assert.deepEqual(of(["Nyos koralltáp 50ml", "Nyos Coral Nectar - koralltáp 50ml"], "A Nyos 50 ml-es szere 8 000 Ft."), []);
     // no size, or one we did not find: no card
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix jó választás."), []);
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix 250 ml-es kiszerelése nincs a boltban."), []);

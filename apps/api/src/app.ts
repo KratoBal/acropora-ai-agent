@@ -114,7 +114,7 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
-import { mayAskADose, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
+import { mayAskADose, outcomeForDoseGuard, searchProductsForTurn, wantsARecommendation, whatItNames } from "./product-search-earlier.js";
 import { searchProducts } from "./product-search.js";
 import {
   parseShopRequest,
@@ -1258,7 +1258,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
             .filter((item) => item.role === "user")
             .map((item) => item.content)
             .reverse(),
-      isShop ? shopSearch(caller, searchProducts, shopOfferSource(caller, request.headers.authorization)) : searchProducts
+      isShop ? shopSearch(caller, searchProducts, shopOfferSource(caller, request.headers.authorization), wantsARecommendation(message) ? message : null) : searchProducts
     );
     const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose, packOfOne } = turnSearch;
     const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined, packOfOne);

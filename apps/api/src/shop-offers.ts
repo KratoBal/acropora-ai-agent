@@ -13,6 +13,8 @@ export interface ShopOffer {
   /** The variant's name in the shop; empty where the product has only one. */
   variant: string;
   priceHuf: number | null;
+  /** What the page writes struck through as "Korábbi legalacsonyabb ár"; null where it writes none, even when a sale runs (acrobot 80962). */
+  previousPriceHuf: number | null;
   availability: Availability;
 }
 export interface ShopOfferSource {
@@ -37,10 +39,12 @@ const asList = (value: unknown): Record<string, unknown>[] => (Array.isArray(val
 
 /** One offer as it came over the wire, or null when it is none: a price we cannot read is not said. */
 export function readOffer(value: unknown): ShopOffer | null {
-  const { sku, variant, priceHuf, availability } = asObject(value);
+  const { sku, variant, priceHuf, previousPriceHuf, availability } = asObject(value);
   if (typeof sku !== "string" || !sku || !isAvailability(availability)) return null;
   if (priceHuf !== null && (typeof priceHuf !== "number" || !Number.isFinite(priceHuf) || priceHuf <= 0)) return null;
-  return { sku, variant: typeof variant === "string" ? variant.trim() : "", priceHuf, availability };
+  // a sale we cannot read, or one that is no lower, is not said: the price stands without it
+  const previous = typeof previousPriceHuf === "number" && Number.isFinite(previousPriceHuf) && priceHuf !== null && previousPriceHuf > priceHuf ? previousPriceHuf : null;
+  return { sku, variant: typeof variant === "string" ? variant.trim() : "", priceHuf, previousPriceHuf: previous, availability };
 }
 
 /** The offers of these article numbers, or null when the shop could not say. */
@@ -66,7 +70,8 @@ export async function fetchShopOffers({ baseUrl, token }: ShopOfferSource, skus:
 
 const skusOf = (hit: Record<string, unknown>): string[] =>
   [...new Set([hit.sku, ...asList(hit.variants).map(({ sku }) => sku)])].filter((sku): sku is string => typeof sku === "string" && sku !== "");
-const priceOf = ({ priceHuf }: ShopOffer) => (priceHuf === null ? null : { gross: priceHuf, currency: "HUF" });
+const priceOf = ({ priceHuf, previousPriceHuf }: ShopOffer) =>
+  priceHuf === null ? null : { gross: priceHuf, currency: "HUF", ...(previousPriceHuf !== null && { previousLowest: previousPriceHuf }) };
 /** Of several variants the best one, as the page says it before one is chosen. */
 const best = (offers: ShopOffer[]): Availability =>
   (["in_stock", "orderable"] as const).find((availability) => offers.some((offer) => offer.availability === availability)) ?? "unavailable";
@@ -80,7 +85,7 @@ export function withShopOffers(outcome: ProductSearchOutcome, offers: ShopOffer[
   const hits = all.flatMap((hit) => {
     const own = skusOf(hit).flatMap((sku) => bySku.get(sku) ?? []);
     if (own.length === 0) return [];
-    const onePrice = own.every(({ priceHuf }) => priceHuf === own[0]!.priceHuf);
+    const onePrice = own.every(({ priceHuf, previousPriceHuf }) => priceHuf === own[0]!.priceHuf && previousPriceHuf === own[0]!.previousPriceHuf);
     const { price: _unknown, ...rest } = hit;
     return [
       {
@@ -115,5 +120,6 @@ export async function pricedByTheShop(
 }
 
 const forints = (amount: number) => `${String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} Ft`;
-/** "19 000 Ft, rendelhető": one line of the open page. */
-export const saidOnThePage = ({ priceHuf, availability }: ShopOffer): string => `${priceHuf === null ? "nincs ára" : forints(priceHuf)}, ${IN_SHOP[availability]}`;
+/** "19 000 Ft, rendelhető", "11 900 Ft (korábbi legalacsonyabb ár: 13 800 Ft), rendelhető": one line of the open page. */
+export const saidOnThePage = ({ priceHuf, previousPriceHuf, availability }: ShopOffer): string =>
+  `${priceHuf === null ? "nincs ára" : forints(priceHuf)}${previousPriceHuf === null ? "" : ` (korábbi legalacsonyabb ár: ${forints(previousPriceHuf)})`}, ${IN_SHOP[availability]}`;

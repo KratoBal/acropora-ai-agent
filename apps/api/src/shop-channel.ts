@@ -4,6 +4,7 @@ import type { ConversationStore } from "./app.js";
 import { isSameProduct, lineName } from "./product-pack.js";
 import { saysAnyOf, wordsButTheMakers } from "./product-name-words.js";
 import { pricedByTheShop, readOffer, saidOnThePage, type ShopOffer, type ShopOfferSource } from "./shop-offers.js";
+import { HITS_TO_CHOOSE_FROM, varied } from "./shop-variety.js";
 import { whatItNames, type TurnSearch } from "./product-search-earlier.js";
 
 /**
@@ -137,14 +138,17 @@ export function forCustomers(outcome: ProductSearchOutcome): ProductSearchOutcom
  * The catalogue search of one shop, FOR ONE QUESTION: its own OS, the question in the body and never in an address, the products as a customer may see them, at the shop's prices.
  * A shop that did not answer is not asked again for the same question: a follow-up searches three times, and the customer would wait six seconds for nothing (barracuda on #186).
  */
-export const shopSearch = (caller: string, search: typeof searchProducts, source: ShopOfferSource | null): typeof searchProducts => {
+export const shopSearch = (caller: string, search: typeof searchProducts, source: ShopOfferSource | null, recommendFor: string | null = null): typeof searchProducts => {
   let asks = source;
   return async (input, options: ProductSearchOptions = {}) => {
-    const found = forCustomers(await search(input, { ...options, config: shopSearchConfig(caller), inBody: true }));
+    // only the question itself: a search by a product's name, for its other packs, wants every pack
+    const chooses = recommendFor !== null && input.query === recommendFor && !options.everyPack;
+    const wide = chooses ? { ...input, limit: HITS_TO_CHOOSE_FROM } : input;
+    const found = forCustomers(await search(wide, { ...options, config: shopSearchConfig(caller), inBody: true }));
     if (options.everyPack) return found;
     const { outcome, answered } = await pricedByTheShop(found, asks);
     if (!answered) asks = null;
-    return outcome;
+    return chooses ? varied(outcome, input.query) : outcome;
   };
 };
 
@@ -305,9 +309,11 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "    lapján látszik.",
     "- Ha a terméknél nincs `price`, de a `variants` soraiban van, akkor változatonként más az ára:",
     "  változatonként mondd, háromnál többnél a legkisebbet és a legnagyobbat.",
-    "- AJÁNLÁS. Ha terméket kér ajánlani, és az adatblokkban van a kérésére illő találat, nevezz meg",
-    "  belőle kettőt vagy hármat (ha csak egy illik, egyet), a teljes nevével és az árával, mindegyiknél",
-    "  fél mondatban, mire való. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
+    "- AJÁNLÁS. Ha terméket kér ajánlani, nevezz meg az adatblokk kérésére illő találataiból HÁRMAT, három",
+    "  különböző márkától, ha van annyi illő; ha nincs, annyit, amennyi illik. Elöl azok állnak, amelyek a",
+    "  kérésére a legjobban illenek: olyat ne hagyj ki szó nélkül, amelyiknek a neve is azt mondja, amit kér.",
+    "  Mindegyiket a teljes nevével és az árával mondd, és fél mondatban, mire való vagy miben más. Ha egy",
+    "  másikat kér, azt, amelyikről eddig szó volt, ne ajánld. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
     '  termékeiből ajánlj, és olyat ne, amelyik "most nem rendelhető".',
     "- MÉRETFÜGGŐ TERMÉKNÉL (lehabzó, lámpa, szűrő, szivattyú, áramoltató, fűtő, hűtő és hasonló) csak",
     "  olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való,",
@@ -316,6 +322,12 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "  egyet sem jónak: mondd meg, hogy az adatainkból nem látod, melyik való ekkora akváriumhoz, és hogy",
     "  ezt a termék lapján vagy a kollégáinknál lehet megnézni. Ha nem mondta meg az akváriuma méretét,",
     "  azt kérdezd meg. A rosszul méretezett ajánlás rosszabb, mint a visszakérdezés.",
+    "- AKCIÓ. Ha az ár mellett `previousLowest` áll, vagy a lapon korábbi legalacsonyabb ár: a termék most",
+    "  akciós. Mondd meg a mostani árat, és azt, hogy a korábbi legalacsonyabb ár mennyi volt; százalékot",
+    "  és megtakarítást ne számolj. Ha van ott ár, de nincs mellette ilyen: a termék lapja nem jelöl",
+    "  árcsökkentést, ezt mondd, ha kérdezik. Ha ár sincs ott, azt se tudod, akciós-e: mondd, hogy most nem",
+    "  látod, és hogy a termék lapján látszik. Magadtól ne hozd szóba, hogy akciós vagy nem akciós. Azt,",
+    "  hogy meddig tart egy akció, vagy mikor lesz, nem tudod.",
     "- Azt, hogy mikorra érkezik meg egy termék, vagy mennyi idő a beszerzése, ne ígérd és ne becsüld.",
     ...(viewing
       ? [
@@ -357,7 +369,8 @@ const ONLY_A_MAKER = new Set(["acropora", "ai", "blue life", "blue life usa", "p
  * cut to "Fauna Marin", so its card stood under the price of the AMIN (murena, 2026-12-24). So the parts are taken until one says the product.
  */
 const shortPart = (name: string): string => {
-  const parts = name.split(/\s+[-–]\s+/);
+  // "Aquaforest Growth Boost 35g -koralltáp" too: with no space after the dash its card was missing beside two others (the test AI, 2026-12-24)
+  const parts = name.split(/\s+[-–]\s*/);
   const says = parts.findIndex((_, index) => {
     const words = parts.slice(0, index + 1).join(" ");
     return wordsButTheMakers(words) !== null && !ONLY_A_MAKER.has(plain(words));
@@ -373,20 +386,24 @@ const shortName = (name: string): string => plain(shortPart(name));
  * the second one is the second's: "a Min S és az 50 ml-es AF Amino Mix" (barracuda on #187).
  */
 function saidByTheirSize(answer: string, names: readonly string[]): string[] {
-  const text = ` ${answer.split(/[.!?;:](?=[\s*])|\n/).map((part) => part.replace(/,(?!\d)/g, " , ").split(" , ").map(withDecimals).join(" , ")).join(" | ")} `;
-  const lines = names.map((name) => plain(lineName(shortPart(name))));
+  const text = withoutKind(` ${answer.split(/[.!?;:](?=[\s*])|\n/).map((part) => part.replace(/,(?!\d)/g, " , ").split(" , ").map(withDecimals).join(" , ")).join(" | ")} `);
+  const lines = names.map((name) => {
+    const line = plain(lineName(shortPart(name)));
+    const bare = withoutKind(` ${line} `).trim();
+    return wordsButTheMakers(bare) !== null && !ONLY_A_MAKER.has(bare) ? bare : line;
+  });
   const starts = [...new Set(lines)].flatMap((line) => (line ? [...text.matchAll(new RegExp(` ${line.replace(/\+/g, "\\+")}(?= )`, "g"))].map(({ index }) => ({ line, index })) : []));
   // the longer name is the one said where two begin at the same place
   const isInside = (one: (typeof starts)[number]) => starts.some((other) => other.line.length > one.line.length && other.index <= one.index && one.index < other.index + other.line.length);
   const mentions = starts.filter((one) => !isInside(one)).sort((a, b) => a.index - b.index);
   const sizes = names.map((name) => amountsIn(withDecimals(name)));
   // where another product stands with its full name, its beginning is not this one's name
-  const inFull = names.filter((name) => text.includes(` ${withDecimals(name)} `));
+  const inFull = names.filter((name) => text.includes(withoutKind(` ${withDecimals(name)} `)));
   return names.filter((_, index) => {
     // the same pack twice, one of them near its expiry at another price: the size does not tell which
     const own = sizes[index]!.filter((size) => !names.some((_, other) => other !== index && lines[other] === lines[index] && sizes[other]!.includes(size)));
     return mentions.some(({ line, index: from }, at) => {
-      if (line !== lines[index] || inFull.some((name) => name !== names[index] && text.startsWith(` ${withDecimals(name)} `, from))) return false;
+      if (line !== lines[index] || inFull.some((name) => name !== names[index] && text.startsWith(withoutKind(` ${withDecimals(name)} `), from))) return false;
       const next = mentions.slice(at + 1).find((other) => other.line !== line);
       const sentence = text.lastIndexOf("|", from) + 1;
       const isFirst = !mentions.slice(0, at).some((other) => other.index >= sentence);
@@ -396,6 +413,8 @@ function saidByTheirSize(answer: string, names: readonly string[]): string[] {
     });
   });
 }
+/** "Blue Life - Coral Curry koralltáp 8g" is told as "Blue Life Coral Curry 8 g": the word that only says what kind of thing it is may be left out, on either side. */
+const withoutKind = (text: string): string => text.replace(/ (?:koralltap|haltap|haleledel|eleseg)(?= )/g, "");
 /** "az 50 ml-es" with the next name right after it; the ending has a word of its own, or it would read like "és". */
 const OF_THE_NEXT = / \d+(?:d\d+)?(?:kg|gr?|ml|l) sizeending$/;
 /** Plain, with "7,5 kg" as one word: "7d5kg". */
