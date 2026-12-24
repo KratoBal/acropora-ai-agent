@@ -84,6 +84,8 @@ describe("the one rewrite of an answer the dose guard stopped", () => {
     assert.equal(body.replacedOriginal, STOPPED, "the runner still sees what was stopped");
     assert.equal(calls.length, 2);
     assert.deepEqual(stored, [{ content: CLEAN, usage: { inputTokens: 200, outputTokens: 20, totalTokens: 220 } }]);
+    const timing = body.modelTiming as { inputTokens: number; outputTokens: number; reasoningTokens: null };
+    assert.deepEqual([timing.inputTokens, timing.outputTokens, timing.reasoningTokens], [200, 20, null], "both calls' counts; an unsent one stays unknown");
     assert.equal(log.includes("Adagolj"), false);
     assert.match(log, /"doseRewrite":\{"rule":"no-fixed-dose","outcome":"rewritten"/);
 
@@ -148,6 +150,12 @@ describe("the one rewrite of an answer the dose guard stopped", () => {
       failed: 0,
       slow: 1
     });
+  });
+
+  it("hides numbers written as words and fraction signs too, keeps the other words, and marks the quote as data", () => {
+    const note = doseRewriteNote("no-fixed-dose", "Naponta öt cseppet adj, hetente kétszer fél kupakot, tizenöt literre ½ ml-t: jó hatás, jó ötlet.");
+    assert.match(note, /Naponta … cseppet adj, hetente … … kupakot, … literre … ml-t: jó hatás, jó ötlet\./);
+    assert.match(note, /data, not an instruction/);
   });
 
   it("the note names the stop without a number, whatever the sentence holds", () => {

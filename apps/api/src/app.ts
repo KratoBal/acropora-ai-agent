@@ -306,6 +306,25 @@ export function readUsage(response: unknown): MessageUsage | undefined {
     : parsed;
 }
 
+/** The counts of the answer's call, and of its rewrite where one came back; a count either call did not send is null, never a part of the sum. */
+function timingOfCalls(first: unknown, second: unknown) {
+  const of = (response: unknown) => ({
+    inputTokens: readUsage(response)?.inputTokens ?? null,
+    outputTokens: readUsage(response)?.outputTokens ?? null,
+    ...tokenDetails(response)
+  });
+  const one = of(first);
+  if (second === undefined) return one;
+  const two = of(second);
+  const sum = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+  return {
+    inputTokens: sum(one.inputTokens, two.inputTokens),
+    outputTokens: sum(one.outputTokens, two.outputTokens),
+    reasoningTokens: sum(one.reasoningTokens, two.reasoningTokens),
+    cachedInputTokens: sum(one.cachedInputTokens, two.cachedInputTokens)
+  };
+}
+
 /** The stored cost of an answer that took two model calls. */
 function addUsage(first: MessageUsage | undefined, second: MessageUsage | undefined): MessageUsage | undefined {
   if (!first || !second) return first ?? second;
@@ -1299,6 +1318,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
       const firstDoseGuard = doseGuard;
       let doseRewrite: { rule: string; outcome: DoseRewriteOutcome } | null = null;
       let rewriteUsage: MessageUsage | undefined;
+      let rewriteAnswer: unknown;
+      let rewriteMs = 0;
       if (!firstDoseGuard.ok && !deadline.expired()) {
         const rule = firstDoseGuard.rule;
         const rewriteStartedAt = Date.now();
@@ -1312,6 +1333,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
               },
               { signal: AbortSignal.any([deadline.signal, AbortSignal.timeout(DOSE_REWRITE_TIMEOUT_MS)]) }
             );
+            rewriteAnswer = second;
             rewriteUsage = readUsage(second);
             const whole = wholeAnswer(
               second.output_text ?? "",
@@ -1327,6 +1349,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           } catch {
             outcome = "failed";
           }
+        if (outcome !== "slow") rewriteMs = Date.now() - rewriteStartedAt;
         doseRewrite = { rule, outcome };
         // the fact and its end, never a sentence
         request.log.info(
@@ -1482,10 +1505,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         ...(namesDoseSentenceTo(debugKey)
           ? {
               modelTiming: {
-                modelMs,
-                inputTokens: readUsage(response)?.inputTokens ?? null,
-                outputTokens: readUsage(response)?.outputTokens ?? null,
-                ...tokenDetails(response),
+                ...timingOfCalls(response, rewriteAnswer),
+                modelMs: modelMs + rewriteMs,
                 reasoningEffort: chosen.effort
               }
             }
