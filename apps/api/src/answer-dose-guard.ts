@@ -366,22 +366,26 @@ const isTestStep = (s: string, volumes: number, periods: number) =>
  */
 const SIZE = `(\\d+(?:[.,]\\d+)?)\\s*(ml|csepp\\w*|drops?|g|gramm?|kg)`;
 const SIZE_END = "(?![a-z0-9])(?!-?(?:[aeo]?t|nyi|b[ao]l|b[eo]l|r[ae]|v[ae]l|mal|mel|enkent)\\b)";
-const SALE = /\b(?:ar(?:a(?:t|rol|val|nak|ra|ban)?|ai\w*|on|ban|rol|ak|at|u)?|ft|forint\w*|huf|keszlet\w*|raktar\w*|db|darab\w*|rendelhet\w*|kaphat\w*|kiszereles\w*|kategoria\w*|elerheto\w*|cikkszam\w*|nev|melyikre gondol\w*|prices?|stock)\b/;
+/** "db" is a sale word only beside the product ("3 db van", "2 db § ..."): "10 darab korallhoz § ..." counts the corals. */
+const SALE = /\b(?:ar(?:a(?:t|rol|val|nak|ra|ban)?|ai\w*|on|ban|rol|ak|at|u)?|ft|forint\w*|huf|keszlet\w*|raktar\w*|(?:db|darab)(?=\s*(?:\u00a7|van\b|[.!?)]|$))|rendelhet\w*|kaphat\w*|kiszereles\w*|kategoria\w*|elerheto\w*|cikkszam\w*|nev|melyikre gondol\w*|prices?|stock)\b/;
 /** Beside `SALE`, what makes the line before a list or a bare name an offer. */
 const OFFER = /\b(?:kinalat\w*|valaszthat\w*|valtozat\w*|talalat\w*|talaltam|termekek(?:et)?|products?)\b/;
 /** What a product is, in the plain form. A noun that is missing here is a refusal too many. */
 const PRODUCT_NOUN =
   /(?:\b(?:so|szer|por|gel)|tap|taplalek|eleseg|keszitmeny|adalek|kiegeszito|oldat|koncentratum|folyadek|termek|kultura|teszt|keszlet|keverek|koktel|kondicionalo|ragaszto|vitamin|aminosav|plankton|pumpa|szivattyu|aramoltato|lehabzo|szuro|toltet|lampa|vilagitas|eszkoz|keszulek|muszer|mero|kevero|egyseg|konzol|\b[a-z]*elem|(?<!ig )tarto)(?![a-z])/;
+/** The noun followed by one of these is a place or a time, not what the product is ("egy nagyobb szűrő mellett"). */
+const NOT_BESIDE = /^[a-z]*\s+(?:mellett|melle|mogott|moge|alatt|ala|folott|fole|korul|kozott|koze|fele)\b/;
 /** What may not stand between "egy" and that noun: whom or how much it is given ("egy átlagos medencének, ez a koralltáp", "egy etetésnyi koralltáp"). */
 const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+valo\b))\b/;
 const HOW_MUCH =
-  /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|minden (?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
+  /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|(?<!-)(?:utan|elott)|(?<!teszt[a-z]{0,6} )kozben|ennyi megy|ejjel\w*|ejszaka\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|[a-z]+[aeo][ls]kor|minden (?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
 const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b/;
 const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\s+(?:\d+(?:[.,]\d+)?\s*(?:ml|k?g)-[aeo]s\s+)?((?:(?!\b(?:ami(?:t|vel|nek|re)?|amely\w*|ez)\b)[^\d;:.])*)/;
 const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
 const DOSE_HEADING = /^[^,;+]*\u00a7[^,;+\d]*(?:adagolas\w*|adagja|:)[^,;+\d]*$/;
 const LIST_ITEM = /^\s*(?:[-*+\u2022\u2013]|\d{1,2}[.)])\s/;
-const SHORT_ITEM = /^[^a-z]*(?:[a-z]+[^a-z\d]*){1,4}$/;
+/** One to four words. `(?![a-z])` ends a word where its letters end: without it one long word is cut in four in every possible way (barracuda, #164). */
+const SHORT_ITEM = /^[^a-z]*(?:[a-z]+(?![a-z])[^a-z\d]*){1,4}$/;
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const timedOrPerVolume = (text: string) =>
   [...text.matchAll(VOLUME)].length > 0 || Object.values(PERIOD).some((period) => period.test(text));
@@ -391,7 +395,9 @@ function saysWhatItIs(masked: string): boolean {
   if (CONTAINS.test(masked)) return true;
   const phrase = DEFINITION.exec(masked)?.[1] ?? "";
   const noun = PRODUCT_NOUN.exec(phrase);
-  return noun !== null && !GIVEN_TO.test(phrase.slice(0, noun.index + noun[0].length));
+  if (noun === null) return false;
+  const end = noun.index + noun[0].length;
+  return !GIVEN_TO.test(phrase.slice(0, end)) && !NOT_BESIDE.test(phrase.slice(end));
 }
 const speaksOfDose = (text: string) => DOSING_VERB.test(text) || HOW_MUCH.test(text) || timedOrPerVolume(text);
 

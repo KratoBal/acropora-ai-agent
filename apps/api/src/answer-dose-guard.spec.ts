@@ -839,7 +839,19 @@ describe("a termék nevében álló kiszerelés nem adag", () => {
     "Vízcserekor Energy 50 ml.",
     "Az Energy-ből 50 ml.",
     "Aquaforest Energy 5 ml.",
-    "Aquaforest Energy 50 csepp."
+    "Aquaforest Energy 50 csepp.",
+    // "db" that counts the animals, not the product
+    "10 darab korallhoz Energy 50 ml.",
+    "Három darab halnak Energy 50 ml.",
+    "10 db korall mellé Energy 50 ml.",
+    "Raktáron van. Három darab halnak Energy 50 ml.",
+    // a time or a place beside what looks like an offer or a description
+    "Az ára 2 500 Ft, etetés előtt Energy 50 ml.",
+    "Az ára 2 500 Ft, etetés közben Energy 50 ml.",
+    "Raktáron van, éjjel Energy 50 ml.",
+    "Az Aquaforest Energy 50 ml egy koralltáp, lámpaoltás után.",
+    "Az Aquaforest Energy 50 ml egy koralltáp, ennyi megy 200 literes akváriumhoz.",
+    "Az Aquaforest Energy 50 ml egy nagyobb szűrő mellett."
   ])
     it(`továbbra is megáll: ${sentence}`, () => {
       assert.equal(guardAnswerDoses(sentence, hits(energy)).ok, false);
@@ -854,6 +866,8 @@ describe("a termék nevében álló kiszerelés nem adag", () => {
       for (const mark of ["- ", "+ ", "• ", "– ", "1. ", ""])
         assert.equal(passes(`${before}\n${mark}Aquaforest Energy 50 ml`), false, `${before} ${mark}`);
     for (const text of [
+      "A kínálatunkban:\n- Hétfő: Aquaforest Energy 50 ml",
+      "Raktáron van:\n- Etetéskor:\n- Aquaforest Energy 50 ml",
       "A heti terv\n- Hétfő: Aquaforest Energy 50 ml",
       "Mennyit adj belőle? Aquaforest Energy 50 ml.",
       "Napi adagok:\n- Aquaforest Energy 50 ml, 1 db",
@@ -878,11 +892,24 @@ describe("a termék nevében álló kiszerelés nem adag", () => {
     "Az Aquaforest Energy 50 ml egy aminosav- és vitaminkeverék koralloknak.",
     "Az Aquaforest Energy 50 ml egy 50 ml-es koralltáp.",
     "Az Aquaforest Energy 50 ml egy sűrű, könnyen adható folyadék.",
-    "Melyikre gondolsz: Aquaforest Energy 50 ml?"
+    "Melyikre gondolsz: Aquaforest Energy 50 ml?",
+    "Raktáron 3 db Aquaforest Energy 50 ml van.",
+    "Az Aquaforest Energy 50 ml termékből 3 db van.",
+    "2 db Aquaforest Energy 50 ml: 5 000 Ft.",
+    "Az Aquaforest Energy 50 ml egy szűrő, ami víztesztelés közben is működik."
   ])
     it(`ez is átmegy: ${sentence}`, () => {
       assert.equal(guardAnswerDoses(sentence, hits(energy)).ok, true);
     });
+
+  it("egy hosszú szó, szám vagy ismételt név nem fogja meg az őrt", () => {
+    // 300 letters in a list item took 1,2 seconds and 1500 more than two minutes, and meanwhile nobody else gets an answer (barracuda, #164)
+    const started = performance.now();
+    for (const unit of ["a", "a1", "1", "elem", "Energy 50 ml ", "egy ", "1 literes ", "- "])
+      for (const before of ["", "- ", "Az Energy 50 ml egy ", "Raktáron: "])
+        for (const outcome of [hits(), hits(energy)]) guardAnswerDoses(`${before}${unit.repeat(1500 / unit.length)}1`, outcome);
+    assert.ok(performance.now() - started < 5_000);
+  });
 
   it("más termék mérete, vagy találat nélkül bármelyik, továbbra is megáll", () => {
     const sentence = "Az Aquaforest Energy 50ml árát most nem látom.";
