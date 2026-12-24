@@ -42,6 +42,11 @@ export const LAB_LETTER_INSTRUCTIONS = [
   "- Keep the laboratory's certainty: what it calls unclear or possible stays unclear or possible.",
   "- The laboratory's recommendations stay the laboratory's: report them as what it suggests, not as tasks of yours.",
   "- Write no number that is not in the letter. A number the letter writes in words stays in words.",
+  '- Write numbers the Hungarian way, with a decimal comma, and units as the report writes them: "0.05 ug/L" is "0,05 µg/l", with a small l.',
+  '- Use the report\'s group names: pesticides are "növényvédő szerek", herbicides are "gyomirtók".',
+  '- A "reporting limit" is "a labor jelentési határa". Never call it "kimutatási határ": they are not the same thing.',
+  '- An "unremarkable" value or range is "nem feltűnő" or "a szokásos tartományban", never "észrevétlen" or "jelentéktelen".',
+  '- When you are not sure of a compound\'s Hungarian name, keep the English name. A Hungarian compound name is written as Hungarian writes it, for example "trietil-foszfát".',
   '- A mark such as "[név]" stands for removed personal data: never repeat it and never guess what it was.',
   '- Write these parts, in this order, each title alone on its own line, with an empty line between the parts: "Összegzés" (the overall conclusion, at most 3 sentences), "A labor javaslata" (the laboratory\'s recommendations, at most 4 sentences), "Célzott vizsgálat", "Szélesebb szűrés", "Biológiai jelzők". Leave a part out, title included, when the letter says nothing about it.',
   "- Plain text only: no other titles, no formatting marks (no **, no #), no greeting and no signature."
@@ -53,13 +58,19 @@ export function labLetterInput(letter: string): string {
 }
 
 /**
- * The numbers of a text as VALUES, so that the Hungarian way of writing one is not a new number. Read the same way on both sides:
+ * The numbers of a text as VALUES, so that the Hungarian way of writing one is not a new number.
  * - a date of digits is its three parts ("14.12.2026" may come back as "2026. december 14.");
- * - groups of exactly three after a separator are thousands ("1,250" is 1250, never 1,25);
- * - a comma and a point are one decimal mark, and a closing zero says nothing ("0.50" is 0,5).
+ * - a closing zero says nothing ("0.50" is 0,5);
+ * - THE LETTER IS ENGLISH: a comma or a space before three digits groups thousands, A POINT IS ALWAYS THE DECIMAL MARK ("7.958" is not 7958);
+ * - THE DRAFT IS HUNGARIAN: a comma is the decimal mark ("1,250" is 1,25) and a space groups thousands. A single point before three digits may be either the
+ *   letter's decimal copied or a Hungarian thousand, so it passes when the letter has one of the two.
  */
 const DATE = /(?<!\d)(?:\d{1,2}\.\s?\d{1,2}\.\s?\d{4}|\d{4}\.\s?\d{1,2}\.\s?\d{1,2})(?!\d)/g;
-const GROUPED = /(?<![\d.,])[1-9]\d{0,2}([ \u00a0\u202f.,])\d{3}(?:\1\d{3})*(?!\d)/g;
+const LETTER_GROUPED = /(?<![\d.,])[1-9]\d{0,2}([ \u00a0\u202f,])\d{3}(?:\1\d{3})*(?!\d)/g;
+const DRAFT_GROUPED = /(?<![\d.,])[1-9]\d{0,2}([ \u00a0\u202f])\d{3}(?:\1\d{3})*(?!\d)/g;
+/** Two or more groups of the same mark can only be thousands, in either language. */
+const REPEATED = /(?<![\d.,])[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})+(?!\d)/g;
+const POINT_GROUP = /^[1-9]\d{0,2}\.\d{3}$/;
 const PLAIN = /\d+(?:[.,]\d+)?/g;
 
 const value = (written: string): string => {
@@ -69,18 +80,26 @@ const value = (written: string): string => {
   return decimals ? `${integer}.${decimals}` : integer;
 };
 
-function numbersOf(text: string): Set<string> {
+const joined = (group: string, separator: string) => group.split(separator).join("");
+
+function writtenNumbers(text: string, grouped: RegExp): string[] {
   const plain = text
     .replace(DATE, (date) => ` ${date.split(/\D+/).filter(Boolean).join(" x ")} `)
-    .replace(GROUPED, (group, separator: string) => group.split(separator).join(""));
-  return new Set((plain.match(PLAIN) ?? []).map(value));
+    .replace(REPEATED, joined)
+    .replace(grouped, joined);
+  return plain.match(PLAIN) ?? [];
 }
 
 /** The numbers and links of the draft that the letter does not have. */
 export function addedByDraft(draft: string, letter: string): string[] {
-  const known = numbersOf(letter);
+  const known = new Set(writtenNumbers(letter, LETTER_GROUPED).map(value));
+  const added = writtenNumbers(draft, DRAFT_GROUPED).filter(
+    (written) =>
+      !known.has(value(written)) &&
+      !(POINT_GROUP.test(written) && known.has(value(written.replace(".", ""))))
+  );
   return [
-    ...[...numbersOf(draft)].filter((n) => !known.has(n)),
+    ...new Set(added.map(value)),
     ...(draft.match(/(?:https?:\/\/|www\.)\S+/gi) ?? []).filter((link) => !letter.includes(link))
   ];
 }
