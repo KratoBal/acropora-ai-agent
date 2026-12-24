@@ -48,11 +48,34 @@ export const EMPTY_RESULT_INSTRUCTIONS = [
   "Ettől még nem állíthatod, hogy nem tartunk ilyet: a keresés a kérdés",
   "szavaira épül, és egy termék más néven is szerepelhet. Amit mondhatsz: erre",
   "a keresésre nem jött találat, és hogy pontosabb megnevezéssel érdemes újra",
-  "próbálni. A világról szóló tudásodat ettől függetlenül add meg.",
+  "próbálni.",
+  "",
+  "HA A KÉRDÉS TERMÉKET, MÁRKÁT VAGY TÍPUST NEVEZ MEG: a nevet nem találtuk, ezért ne írd",
+  "le, mi az, mire való, milyen fajta, vagy ki gyártja. Feltételesen se („úgy hangzik”,",
+  "„valószínűleg”), és akkor se, ha a név ismerősnek tűnik. Ha a vásárló maga mondja meg,",
+  "milyen eszköz vagy szer (például szivattyú), arról a fajtáról beszélhetsz általában, de",
+  "a megnevezett termékről nem.",
+  "HA A KÉRDÉS ÁLTALÁNOS SZAKMAI KÉRDÉS, és nem terméknév: a világról szóló tudásodat add meg.",
+  "HA A KÉRDÉS NEM NEVEZ MEG TERMÉKET, de egy termékre vonatkozik: ne válassz helyette, és",
+  "ne hozz szóba másikat, hanem kérdezd meg, melyikre gondol.",
   "",
   NO_PRICE_WITHOUT_DATA,
   "Ha az árunkat vagy a készletünket kérdezi, kérd meg, hogy írja le a termék pontos",
   "nevét, mert arra rá tudunk keresni."
+].join("\n");
+
+/** The customer asks for another pack of the product they asked about before, and there is none like that among what we found (acrobot 80317). */
+export const MISSING_PACK_INSTRUCTIONS = [
+  "A vásárló az előbb kérdezett termék MÁSIK KISZERELÉSÉT kérdezi. Rákerestünk, és ilyen",
+  "kiszerelést NEM TALÁLTUNK a katalógusban. Ez a keresés eredménye, nem üzemzavar.",
+  "",
+  "- Ezt mondd ki az első mondatban, a termék nevével és a kért kiszereléssel. Azt ne",
+  "  állítsd, hogy ilyen nem létezik vagy nem tartunk.",
+  "- Másik termék vagy másik kiszerelés árát, készletét és adagját ne mondd helyette, és",
+  "  ne számolj árat a méretből.",
+  "- Kérd meg, hogy írja le a kiszerelés pontos nevét, mert arra rá tudunk keresni.",
+  "",
+  NO_PRICE_WITHOUT_DATA
 ].join("\n");
 
 /**
@@ -192,7 +215,8 @@ export const EARLIER_QUESTION_RULES = [
  */
 export function productContextInstructions(
   outcome: ProductSearchOutcome,
-  fromEarlierQuestion = false
+  fromEarlierQuestion = false,
+  missingPack = false
 ): string {
   const state = classifyProductContext(outcome);
 
@@ -206,7 +230,7 @@ export function productContextInstructions(
       : SEARCH_UNAVAILABLE_INSTRUCTIONS;
   }
 
-  if (state === "empty") return EMPTY_RESULT_INSTRUCTIONS;
+  if (state === "empty") return missingPack ? MISSING_PACK_INSTRUCTIONS : EMPTY_RESULT_INSTRUCTIONS;
 
   return [
     ...(fromEarlierQuestion ? [EARLIER_QUESTION_RULES, ""] : []),
