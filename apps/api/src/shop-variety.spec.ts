@@ -66,6 +66,11 @@ describe("varied", () => {
     assert.deepEqual(names("Milyen koralltápot ajánlasz?", [hit("Nyos Coral Nectar - koralltáp 50ml"), hit(amin, 1, "most nem rendelhető")]), ["Nyos Coral Nectar - koralltáp 50ml"]);
   });
 
+  it("of a named product the pack that can be ordered, though a sold-out one is cheaper", () => {
+    const [small, large] = [hit("Fauna Marin AMIN 250ml - aminosav, koralltáp", 16300, "most nem rendelhető"), hit("Fauna Marin AMIN 500ml - aminosav, koralltáp", 21000)];
+    for (const order of [[small, large], [large, small]]) assert.deepEqual(names("Milyen a Fauna Marin AMIN?", order), [large.name]);
+  });
+
   it("the pack that expires soon only when there is no other", () => {
     const [old, fresh] = ["Aquaforest Energy 50ml - KÖZELI LEJÁRATÚ TERMÉK (2022.10)", "Aquaforest Energy 10ml"];
     for (const order of [[hit(old!, 100), hit(fresh!)], [hit(fresh!), hit(old!, 100)]]) assert.deepEqual(names(AMINO, order), [fresh]);

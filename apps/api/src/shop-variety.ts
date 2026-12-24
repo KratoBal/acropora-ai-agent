@@ -31,14 +31,17 @@ const howNamed = (question: string, name: string): 0 | 1 | 2 => {
 };
 /** At a lower price because it expires soon: not what we recommend while there is another. */
 const expiresSoon = (hit: Hit): boolean => /k[oö]zeli lej[aá]rat/i.test(nameOf(hit));
-const isBetterPack = (one: Hit, other: Hit): boolean => (expiresSoon(one) === expiresSoon(other) ? costOf(one) < costOf(other) : expiresSoon(other));
+const canBeOrdered = (hit: Hit): boolean => hit?.inShop !== IN_SHOP.unavailable;
+/** The one that can be ordered, then the one that does not expire, then the cheaper: a named product keeps its sold-out packs, and the cheapest of them hid the one we can sell (barracuda on #189). */
+const isBetterPack = (one: Hit, other: Hit): boolean =>
+  canBeOrdered(one) !== canBeOrdered(other) ? canBeOrdered(one) : (expiresSoon(one) === expiresSoon(other) ? costOf(one) < costOf(other) : expiresSoon(other));
 const costOf = (hit: Hit): number => (typeof hit.price?.gross === "number" ? hit.price.gross : Infinity);
 
 export function varied(outcome: ProductSearchOutcome, question: string): ProductSearchOutcome {
   if (!outcome.ok) return outcome;
   const { hits } = outcome.result as { hits?: unknown };
   if (!Array.isArray(hits)) return outcome;
-  const sold = (hits as Hit[]).filter((hit) => hit?.inShop !== IN_SHOP.unavailable || howNamed(question, nameOf(hit)) > 0);
+  const sold = (hits as Hit[]).filter((hit) => canBeOrdered(hit) || howNamed(question, nameOf(hit)) > 0);
   const products: Hit[] = [];
   // when nothing can be ordered, that is what the customer has to hear
   for (const hit of sold.length > 0 ? sold : (hits as Hit[])) {
