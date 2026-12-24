@@ -587,10 +587,12 @@ const SALT =
 const TANK_FILL = new RegExp(`${FILLS_THE_TANK("(?:kg|kilo)")}(?:${SALT}|(?:aragonit[- ]?)?homok(?:ot|kal|bol)?\\b|aljzat(?:ot|tal|bol)?\\b|(?:elo)?ko(?:vet|vel|bol)?\\b|(?:elo)?kozet(?:et|tel|bol)?\\b)`, "g");
 const SALT_PER_LITRE = new RegExp(`${FILLS_THE_TANK("(?:g|gramm)")}${SALT}`, "g");
 /**
- * "EGY 20 LITERES VÍZCSERÉHEZ KB. 700 G SÓT OLDJ FEL" mixes water, and `OTHER_UNIT` read its gram beside the litres as a dose (acrobot 81118). THE ARITHMETIC TELLS IT, NOT THE WORDS: sea
- * water has 20 to 50 grams of salt in a litre, and "reggel 5 g sót 100 literre" has not. A first version asked for salt and water only, and that one passed. Nothing else may be given in
- * the sentence, nor may the salt go into the tank itself.
+ * "EGY 20 LITERES VÍZCSERÉHEZ KB. 700 G SÓT OLDJ FEL" mixes water, and `OTHER_UNIT` read its gram beside the litres as a dose (acrobot 81118). THE ARITHMETIC TELLS IT: sea water has 20 to
+ * 50 grams of salt in a litre, and "reggel 5 g sót 100 literre" has not. AND EVERY WORD LEFT IS ONE OF MIXING WATER, with no number among them: a list of what may not stand there let out
+ * "napi 700 g sót 20 literhez", "1 liter AMIN-hoz" and "... és locsold a korallra" (17 of barracuda's 30 on #193). An unknown word is a refusal too many.
  */
+const MIXES_WATER =
+  /^(?:az?|es|egy|kb|korulbelul|nagyjabol|mintegy|vizcsere[a-z]*|ro|rodi|ozmo|ozmozis|desztillalt|tiszta|langyos|(?:ozmo|ozmozis)?viz(?:hez|ben|et|be)?|tengerviz(?:hez|et)?|sotartal[a-z]*|elerese[a-z]*|kell|szukseges|oldj|oldjon|old|oldd|fel|keverj|keverjen|el|ki|ossze|majd|utana|vegul|merd|merj|ellenorizd|meg|refraktometerrel|kikeveres[a-z]*|bekeveres[a-z]*|lassan|teljesen|van|legyen|lesz|benne)$/;
 function withoutMixedSalt(s: string): string {
   const [salt, ...others] = s.match(SALT_PER_LITRE) ?? [];
   const [water, ...more] = [...s.matchAll(VOLUME)].filter(([, , unit]) => !unit!.startsWith("gal"));
@@ -600,11 +602,9 @@ function withoutMixedSalt(s: string): string {
   const litres = read(water[1]!);
   if (grams.length === 0 || !grams.every((gram) => gram / litres >= 20 && gram / litres <= 50)) return s;
   const without = s.replace(SALT_PER_LITRE, " ");
-  const isMoreGiven = WEIGHT.test(without) || OTHER_UNIT.test(without) || without.search(AMOUNT) >= 0 || GIVEN_BESIDE.test(without) || HOW_OFTEN.test(without.replace(/\bvizcsere[a-z]*/g, " "));
-  return isMoreGiven || (/\b(?:akvarium|medence|rendszer|sz?ump)/.test(s) && !/vizcsere/.test(s)) ? s : without;
+  const words = without.replace(VOLUME, " ").replace(/\(\s*\d+(?:[.,]\d+)?\s*(?:us\s+)?gal[a-z]*\s*\)/g, " ").replace(/\b\d+(?:[.,]\d+)?\s*(?:ppt|ezrelek[a-z]*)(?![a-z])/g, " ");
+  return !/\d/.test(words) && (words.match(/[a-z]+/g) ?? []).every((word) => MIXES_WATER.test(word)) ? without : s;
 }
-/** What else would be given beside the salt, or how much of it by the salt's own amount. */
-const GIVEN_BESIDE = /\b(?:kalium|kalcium|magnezium|jod|stronci|nyomelem|vitamin|aminosav|buffer|puffer|por(?:t|bol)?\b|(?:enny|anny|ugyanenny|ugyananny)i|ketszer|haromszor|dupla|fele\b)/;
 const GIVEN_BY_WEIGHT = /\b(?:hasznalj(?:on|atok)?|adag(?:ja|od)?|merj(?:en|etek|unk)?|merd|tolts(?:on|etek|unk|d)?)\b/;
 const OF_IT = /\b(?:belole|ebbol|abbol)\b/;
 const IS_ENOUGH = /\b(?:kell|eleg|jut|megy|szukseges)\b/;
