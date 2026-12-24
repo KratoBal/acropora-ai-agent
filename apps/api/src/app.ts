@@ -889,6 +889,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
     const clientKey = ownerKeyOf(request);
     if (clientKey === null)
       return reply.code(400).send({ error: clientKeyRefusal(request.headers["x-client-key"]) });
+    /**
+     * The key as it was SENT, for the question-set runner's fields below (acrobot 80108). Since B43 (#152) `clientKey` is "<caller>/<key>" for a named
+     * token, so the runner's own key never matched and its reports lost the refused sentence, the original and the model's time from 2026-12-07 on.
+     */
+    const debugKey = clientKeyOf(request.headers["x-client-key"]);
     /*
      * Who this conversation is about. A conversation is continued only for the
      * same subject it was started for (card a3e0327f): otherwise a second
@@ -1359,14 +1364,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * guard blind: the swapped text is not stored. The test AI also answers the live OS, and an OS key
          * (`os-user:<id>`) never gets the field, switch or no switch.
          */
-        ...(namesDoseSentenceTo(clientKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
+        ...(namesDoseSentenceTo(debugKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
         /**
          * THE ANSWER BEFORE A GUARD REPLACED IT: its size (two numbers, task t-20261117-csere-elotti-meret; acrobot 55186) and, since acrobot 58812,
          * its full text, so a false replacement can be measured on the whole answer (the size alone could not say WHICH sentence set the guard
          * off, and the guard stops at the first). Only to the question-set runner (the same gate as the sentence above: its own client key AND the
          * instance switch, so the text goes where the refused sentence already goes), only in this response, not in the log and not in the stored row.
          */
-        ...(namesDoseSentenceTo(clientKey) && (!doseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
+        ...(namesDoseSentenceTo(debugKey) && (!doseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
           ? { replacedOriginalSize: answerSize(response.output_text), replacedOriginal: response.output_text }
           : {}),
         /**
@@ -1376,7 +1381,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * as the fields above (the runner's own client key AND the instance switch), not stored, not logged. A count the provider did not
          * send is null, never zero.
          */
-        ...(namesDoseSentenceTo(clientKey)
+        ...(namesDoseSentenceTo(debugKey)
           ? {
               modelTiming: {
                 modelMs,
