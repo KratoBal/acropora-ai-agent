@@ -1,7 +1,7 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type OpenAI from "openai";
 import { pool } from "./db.js";
-import { callerFor } from "./access-tokens.js";
+import { callerFor, isShopCaller } from "./access-tokens.js";
 import {
   conversationBelongsToClient,
   createConversation,
@@ -115,6 +115,15 @@ import {
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
 import { outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
+import { searchProducts } from "./product-search.js";
+import {
+  parseShopRequest,
+  productsOfAnswer,
+  shopConversations,
+  shopEarlierQuestions,
+  shopInstructions,
+  shopSearch
+} from "./shop-channel.js";
 import { classifyRequest, type RecentTurn } from "./request-prefilter.js";
 import {
   PREFILTER_MODEL_LABEL,
@@ -237,6 +246,8 @@ export function chatInstructions(
     linkRule?: LinkRuleMode;
     /** The glossary text the model is told (the stored list, B2); absent: the code constant. */
     glossary?: string;
+    /** A webshop's customer (`shop-channel.ts`): told in the place of the customer context, which a shop never sends. */
+    shop?: string;
   } = {}
 ): string {
   return [
@@ -248,7 +259,7 @@ export function chatInstructions(
     // under `off`, so the default keeps the prompt what it was.
     ...((options.linkRule ?? "off") === "off" ? [] : [LINK_RULE_INSTRUCTIONS]),
     productContext,
-    customerChatInstructions(resolution),
+    options.shop ?? customerChatInstructions(resolution),
     // Only while the colleague offer is made (see request-prefilter-turns.ts); with the switch off the instructions are unchanged.
     ...(options.colleagueOfferActive
       ? [
@@ -441,6 +452,8 @@ export interface AppLogger {
 interface ChatBody {
   message?: string;
   conversationId?: string;
+  /** Only from a shop, with the rest of what `parseShopRequest` reads. */
+  history?: unknown;
 }
 
 export interface AppDependencies {
@@ -514,7 +527,8 @@ export const MISSING_CLIENT_KEY = "missing x-client-key";
  */
 export function buildApp(dependencies: AppDependencies = {}) {
   const limits = aiProviderLimits();
-  const conversations =
+  /** What stores; the chat route goes through `conversations`, which for a shop is this one without the text. */
+  const storedConversations =
     dependencies.conversations ?? databaseConversationStore;
   const ratings = dependencies.ratings ?? databaseRatingStore;
   const glossaryAdmin =
@@ -655,7 +669,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
    */
   function tokenIsValid(authorization: string | undefined): boolean {
     // B43: one of the named tokens (API_ACCESS_TOKENS) or the legacy API_ACCESS_TOKEN; access-tokens.ts
-    return callerFor(authorization) !== null;
+    const caller = callerFor(authorization);
+    // A WEBSHOP'S TOKEN OPENS THE CHAT AND NOTHING ELSE (barracuda 80793): it lives in an application that faces the internet, and the other routes
+    // write the glossary everybody's answers are made under, or start other model calls. Refused here, so a route added later is closed to it by itself.
+    return caller !== null && !isShopCaller(caller.name);
   }
 
   /**
@@ -711,8 +728,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
   /** The buckets a chat spends: its own (key or address) and, with a key, its address's ceiling as well. */
   function chatRateBuckets(request: { ip: string; headers: Record<string, unknown> }): [string, number][] {
     const own = rateKeyOf(request);
+    // a shop's visitors come from the same host as the OS: their crowd must not use up its people's ceiling, so each shop has one of its own
+    const caller = callerFor(request.headers.authorization as string | undefined)?.name;
     return own.startsWith("client:")
-      ? [[own, rateLimitPerMinute], [`ceiling:${request.ip}`, addressCeilingPerMinute]]
+      ? [[own, rateLimitPerMinute], [`ceiling:${isShopCaller(caller) ? `${caller}:` : ""}${request.ip}`, addressCeilingPerMinute]]
       : [[own, rateLimitPerMinute]];
   }
 
@@ -879,7 +898,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
     reply: FastifyReply,
     deadline: ChatDeadline
   ) {
-    if (!tokenIsValid(request.headers.authorization)) {
+    // the one route a webshop's token opens (`tokenIsValid` refuses it)
+    if (callerFor(request.headers.authorization) === null) {
       return reply.code(401).send({
         error: "unauthorized"
       });
@@ -907,6 +927,21 @@ export function buildApp(dependencies: AppDependencies = {}) {
         error: "message is too long"
       });
     }
+
+    /**
+     * A WEBSHOP'S CUSTOMER (`shop-channel.ts`): no text is stored, the history comes with the request, the catalogue is the shop's own. A caller that is no
+     * shop and sends a history is refused: it believes that nothing is kept, and everything would be.
+     */
+    const caller = callerFor(request.headers.authorization)?.name;
+    const isShop = isShopCaller(caller);
+    if (!isShop && request.body?.history !== undefined)
+      return reply.code(400).send({ error: "a history is only taken from a shop" });
+    const shopRequest = isShop ? parseShopRequest(request.body) : null;
+    if (shopRequest && !shopRequest.ok) return reply.code(400).send({ error: shopRequest.error });
+    if (isShop && request.headers["x-acropora-user-id"] !== undefined)
+      return reply.code(400).send({ error: "a shop sends no customer" });
+    const shop = shopRequest?.ok ? shopRequest.value : null;
+    const conversations = isShop && shop ? shopConversations(storedConversations, caller, shop, message) : storedConversations;
 
     /**
      * The customer is resolved before anything is written.
@@ -1017,8 +1052,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * channel and the outcome are logged, never the value. `contactFlow` is read once and used for both halves of the flow.
      */
     // the offer's state for this request: the environment's gate and the OS box (card f5b8f7ba, acrobot 49021), read once
-    const offerActive = await colleagueOfferActive();
-    const contactFlow = await contactFlowActive(process.env, undefined, Date.now(), offerActive);
+    // never for a shop: it has its own "ask a colleague" box, and the contact request needs a stored message to be masked
+    const offerActive = shop ? false : await colleagueOfferActive();
+    const contactFlow = shop ? false : await contactFlowActive(process.env, undefined, Date.now(), offerActive);
     const previousRow = history.length >= 2 ? history[history.length - 2] : undefined;
     const foundContact =
       contactFlow &&
@@ -1126,7 +1162,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         );
       const verdict = classifyRequest(message, earlier);
 
-      if (verdict.decision !== "pass") {
+      // on a product page a question that names no subject ("Mire jó?") has one
+      if (verdict.decision !== "pass" && !(verdict.decision === "ask" && shop?.viewing)) {
         // The series is a number, never text. It is replayed from the history (no stored counter).
         const series =
           verdict.decision === "block" ? offTopicSeries(earlier) : 0;
@@ -1213,11 +1250,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
     // a question that names no product ("és mennyi az ára?") is answered from the product the customer asked about before (card c5c07674)
     const turnSearch = await searchProductsForTurn(
       message,
-      history
-        .slice(0, -1)
-        .filter((item) => item.role === "user")
-        .map((item) => item.content)
-        .reverse()
+      shop
+        ? shopEarlierQuestions(shop, message)
+        : history
+            .slice(0, -1)
+            .filter((item) => item.role === "user")
+            .map((item) => item.content)
+            .reverse(),
+      isShop ? shopSearch(caller, searchProducts) : searchProducts
     );
     const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose, packOfOne } = turnSearch;
     const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined, packOfOne);
@@ -1283,7 +1323,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
           colleagueOfferActive: offerActive,
           contactRequestActive: contactFlow,
           linkRule,
-          glossary: glossaryNow.text
+          glossary: glossaryNow.text,
+          ...(shop ? { shop: shopInstructions(shop) } : {})
         }),
         ...reasoningOf(chosen),
         max_output_tokens: chosen.maxOutputTokens,
@@ -1410,10 +1451,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
           { doseGuard: doseGuard.reason, rule: doseGuard.rule },
           "the answer stated a dose the catalogue does not hold; replaced"
         );
-      // The host only, never the URL (it may carry the customer's words).
+      // The host only, never the URL (it may carry the customer's words). For a shop only how many: a host can be the customer's own word too.
       if (linkGuard && !linkGuard.ok)
         request.log.warn(
-          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: linkGuard.hosts } },
+          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: shop ? linkGuard.hosts.length : linkGuard.hosts } },
           linkRule === "enforce"
             ? "the answer linked outside our domain; replaced"
             : "the answer linked outside our domain; logged, not replaced"
@@ -1534,6 +1575,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
          * judge can see what the answer was built from.
          */
         productContext: productContextSeen,
+        /** For a shop: which of its products the answer is about, so it can show its own card. */
+        ...(shop ? { products: productsOfAnswer(turnSearch, answerText) } : {}),
         // Temporary, so that the binding is visible from the outside. See
         // customerChatFields, which also decides what an anonymous chat gets.
         ...customerChatFields(resolvedCustomer)
@@ -1545,12 +1588,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
         return reply;
       }
       const failure = aiProviderFailure(error, Date.now() - askedAt);
+      const { message: providerMessage, ...providerError } = safeErrorSummary(error);
 
       // The error object is never handed to the logger: its shape belongs to
       // the provider, and a provider error can quote a key back at us.
       request.log.error(
         {
-          aiProviderError: safeErrorSummary(error),
+          // for a shop not even its message: it can quote the question, and nothing a shop's customer writes is kept (barracuda 80793)
+          aiProviderError: shop ? { name: error instanceof Error ? error.name : "unknown", ...providerError } : { message: providerMessage, ...providerError },
           aiProviderOutcome: failure.body.error,
           waitedMs: failure.body.waitedMs,
           timeoutMs: limits.timeoutMs
