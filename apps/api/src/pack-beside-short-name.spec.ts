@@ -55,6 +55,22 @@ describe("a pack size beside the short part of a name", () => {
   });
 });
 
+/** 22 times: the doubled work of barracuda's find is over two seconds there, so a return of it fails and does not hang the run (the whole name would). */
+describe("a name said over and over", () => {
+  it("does not hold the thread", () => {
+    for (const name of ["Microbe-Lift Phos-Out 4 folyékony foszfátmegkötő 118ml", "Fauna Marin Min S 100ml - koralltáp", "Modern Reef Ion-X A 100ml", "Ecotech Marine Radion XR15 G5 Pro 90g"]) {
+      const outcome = found(name);
+      const parts = name.replace(/\d+(?:ml|g)\b.*$/, "").trim().split(/\s+/);
+      for (const said of parts) {
+        const from = performance.now();
+        guardAnswerDoses(`${`${said} `.repeat(22)}vége`, outcome);
+        const ms = performance.now() - from;
+        assert.ok(ms < 500, `${said}: ${Math.round(ms)} ms`);
+      }
+    }
+  });
+});
+
 describe("a portion of water", () => {
   it("is no dose of a product: the measured sentence about the top-up tank", () => {
     assert.ok(
@@ -63,7 +79,7 @@ describe("a portion of water", () => {
         found()
       )
     );
-    assert.ok(passes("Egy teljes heti adag tiszta édesvíz is a rendszerbe kerülhet.", found()));
+    assert.ok(passes("Egy teljes heti adag tiszta édesvíz hirtelen felhígítja az akvárium sótartalmát.", found()));
   });
 
   it("anything else in portions, and any amount beside the water, is stopped", () => {
@@ -72,6 +88,11 @@ describe("a portion of water", () => {
       "Adj hozzá naponta egy adag vízkezelő szert.",
       "Naponta egy adag vízben oldott aminosavat adj.",
       "Napi egy adag víz és 3 csepp aminosav kell.",
+      "Naponta egy adag víz, benne feloldott aminosav kell.",
+      "Naponta egy adag vizet önts az akváriumba, benne az AMIN-nal.",
+      "Naponta egy adag RO víz kalkwasserrel telítve.",
+      "Naponta egy adag víz AMIN elég.",
+      "Naponta egy adag víz csökkenti a sótartalmat, benne az AMIN-nal.",
       "A heti adag víz mellé adj naponta egy adag tápot."
     ])
       assert.equal(passes(answer, found()), false, answer);
