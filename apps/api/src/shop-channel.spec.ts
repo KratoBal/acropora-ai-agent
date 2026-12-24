@@ -5,6 +5,7 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { pino } from "pino";
 
 import { assertAccessTokenConfig, callerFor } from "./access-tokens.js";
+import { DOSE_GUARD_FALLBACK, guardAnswerDoses, withoutDoseSentences } from "./answer-dose-guard.js";
 import { buildApp, type AppDependencies, type AppLogger, type ConversationStore } from "./app.js";
 import { searchProductsForTurn } from "./product-search-earlier.js";
 import { redactSecrets } from "./redact.js";
@@ -263,6 +264,66 @@ describe("the shop's own price and availability", () => {
     assert.match(text, /mennyi idő a beszerzése, ne ígérd/);
     // the words are the ones the hits carry
     for (const word of Object.values(IN_SHOP)) assert.ok(text.includes(`- "${word}":`), word);
+  });
+
+  describe("a recommendation with a dose in it (murena's picture v-1440-1d, acrobot 80964)", () => {
+    const MIX = { ...AMIN, name: "Aquaforest AF Amino Mix 10ml - aminosav", sku: "MIX10", variants: [{ sku: "MIX10", name: null }], knowledge: [] };
+    let visitor = 0;
+    const QUESTION = "Ajánlj egy másik aminosav tápot korallokhoz.";
+    const GOOD = "Az **Aquaforest AF Amino Mix 10ml** aminosav-koncentrátum, **3 300 Ft**.";
+    const tell = async (texts: string[], message = QUESTION, hits = [MIX]) => {
+      let call = 0;
+      next = async () => ({ output_text: texts[Math.min(call++, texts.length - 1)]! });
+      const body = (await chat({ message, history: [] }, { "x-client-key": `dose-${visitor++}` }, hits)).json();
+      return { answer: body.answer as string, calls: call, guard: body.doseGuard as string | null, products: body.products as unknown[] };
+    };
+    it("goes out without that sentence, with its card, and the model is not asked again", async () => {
+      for (const [dose, end] of [
+        [" Naponta 1 cseppet adj 100 literhez.", " Rendelhető."],
+        ["\n\n**Adagolás:** naponta 1 csepp 100 literre.", "\n\nRendelhető."],
+        ["\n\n**Adagolás:**\n- naponta 1 csepp 100 literre", "\n\nRendelhető."],
+        [" Hetente 5 ml elég belőle 200 literre. Naponta 1 csepp 100 literre.", ""]
+      ] as const) {
+        const { answer, calls, guard, products } = await tell([GOOD + dose + end]);
+        assert.deepEqual([answer.replace(/\s+/g, " "), calls, guard, products.length], [(GOOD + end).replace(/\s+/g, " "), 1, null, 1], dose);
+      }
+    });
+    it("a sentence that names the product as well is written again first, and left out only when that is refused too", async () => {
+      const both = "Az **AF Amino Mix**-ből naponta 1 cseppet adj 100 literhez.";
+      assert.deepEqual(await tell([`${both} Más nincs.`, GOOD]).then(({ answer, calls }) => [answer, calls]), [GOOD, 2]);
+      assert.deepEqual(await tell([`${both} Más nincs.`, `${GOOD} Naponta 1 csepp 100 literre.`]).then(({ answer, calls }) => [answer, calls]), [GOOD, 2]);
+      // one of two products would be lost: written again, and when nothing can be left out of that one, the first goes without it
+      const two = [MIX, { ...MIX, name: "Red Sea Reef Energy 500ml", sku: "RE", variants: [{ sku: "RE", name: null }] }];
+      const energy = "A Red Sea Reef Energy-ből naponta 1 ml-t adj 100 literhez.";
+      const again = "A Red Sea Reef Energy is jó.";
+      assert.deepEqual(await tell([`${GOOD} ${energy}`, `${GOOD} ${again}`], QUESTION, two).then(({ answer, calls }) => [answer, calls]), [`${GOOD} ${again}`, 2]);
+      assert.deepEqual(await tell([`${GOOD} ${energy}`, "Naponta legfeljebb 1 ml-t adj 100 literhez."], QUESTION, two).then(({ answer, calls }) => [answer, calls]), [GOOD, 2]);
+    });
+    it("nothing is left out of an answer about dosing, of one that warns, or of one that would lose its product", async () => {
+      for (const [text, message] of [
+        [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, "Mennyi az AF Amino Mix adagja?"],
+        [`${GOOD} Naponta legfeljebb 1 cseppet adj 100 literhez.`, QUESTION],
+        [`${GOOD} A garnéláknak ártalmas, naponta 1 csepp 100 literre.`, QUESTION],
+        ["Az AF Amino Mix-ből naponta 1 cseppet adj 100 literhez. Szívesen segítek.", QUESTION]
+      ] as const) {
+        const { answer, guard } = await tell([text], message);
+        assert.equal(answer, DOSE_GUARD_FALLBACK, text);
+        assert.ok(guard);
+      }
+    });
+    it("a confirmed dose does not stay when its neighbour was left out", async () => {
+      const known = { ...MIX, knowledge: [{ field: "dosing", value: "1 drop/100 L/day" }, { field: "dosingMode", value: "FIXED" }] };
+      const outcome = { ok: true as const, result: { hits: [known], totalMatched: 1 } };
+      const confirmed = "Az AF Amino Mix adagja naponta 1 csepp 100 literre.";
+      assert.equal(guardAnswerDoses(confirmed, outcome).ok, true);
+      assert.equal(withoutDoseSentences(`${confirmed} Hetente 5 ml is jó 200 literre.`, outcome, false), null);
+    });
+    it("another caller's answer goes as before", async () => {
+      let call = 0;
+      next = async () => (call++, { output_text: `${GOOD} Naponta 1 cseppet adj 100 literhez.` });
+      const body = (await chat({ message: QUESTION, customer: { id: "c1" } }, { authorization: `Bearer ${OS}` }, [MIX])).json();
+      assert.deepEqual([body.answer, call], [DOSE_GUARD_FALLBACK, 2]);
+    });
   });
 
   it("another caller keeps the OS's own price and stock, and the shop is not asked", async () => {
@@ -532,6 +593,13 @@ describe("what a shop may send", () => {
     ] as const)
       assert.deepEqual(parseShopRequest(bad), { ok: false, error: `invalid ${field}` });
   });
+  it("a recommendation names products, and one that depends on the size of the tank only by our data (acrobot 80962)", () => {
+    const text = shopInstructions({ history: [] }).replace(/\s+/g, " ");
+    assert.match(text, /nevezz meg belőle kettőt vagy hármat .* Csak utána kérdezz vissza/);
+    assert.match(text, /csak olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való/);
+    assert.match(text, /A termék nevében álló szám nem ilyen adat/);
+    assert.match(text, /a termék lapján vagy a kollégáinknál lehet megnézni/);
+  });
   it("without facts the model is not told of any", () => {
     assert.equal(shopInstructions({ history: [] }).includes("BOLTADAT"), false);
     assert.equal(shopInstructions({ history: [] }).includes("boltadat"), false);
@@ -549,6 +617,42 @@ describe("the products an answer is about", () => {
     assert.deepEqual(of([balls], answer), []);
     assert.deepEqual(of([amin, balls], "A Fauna Marin Bacto Reef Balls ára 17 000 Ft."), [balls]);
     assert.deepEqual(of([amin, "Fauna Marin AMIN 1000ml - aminosav"], answer), [amin]);
+  });
+  it("a recommendation tells the sizes apart from the name: the packs it tells have their cards (test shop, 2026-12-24)", () => {
+    const amino = ["Aquaforest AF Amino Mix 10ml - aminosav", "Aquaforest AF Amino Mix 50ml - aminosav"];
+    const mins = ["Fauna Marin Min S 100ml - koralltáp", "Fauna Marin Min S 250ml - koralltáp"];
+    const AMINO = "Az **Aquaforest AF Amino Mix** aminosav-koncentrátum. A 10 ml-es kiszerelés bruttó **3 300 Ft**, az 50 ml-es **8 500 Ft**; mindkettő rendelhető.";
+    const MINS = "A **Fauna Marin Min S** összetett koralltáp. A 100 ml-es kiszerelés **8 700 Ft**, a 250 ml-es **14 990 Ft**.";
+    const all = [...amino, ...mins];
+    assert.deepEqual(of(all, AMINO), amino);
+    // four packs of two products: one of each
+    assert.deepEqual(of(all, `${AMINO}\n\n${MINS}`), [amino[0], mins[0]]);
+    // a size belongs to the product it stands after
+    assert.deepEqual(of([...all, "Fauna Marin Min S 50ml - koralltáp"], `${AMINO}\n\nA **Fauna Marin Min S** 100 ml-es kiszerelése 8 700 Ft.`), [...amino, mins[0]]);
+    // near its expiry the same pack has another price; and 7,5 kg is not 5
+    assert.deepEqual(of([amino[0]!, "Aquaforest AF Amino Mix 10ml - KÖZELI LEJÁRATÚ TERMÉK"], AMINO), []);
+    const salts = ["Aquaforest Reef Salt - Tengeri só 5kg", "Aquaforest Reef Salt - Tengeri só 7,5kg"];
+    assert.deepEqual(of([...salts, "Aquaforest Reef Salt - Tengeri só 25kg"], "Az Aquaforest Reef Salt 7,5 kg-os vödre 14 000 Ft."), [salts[1]]);
+    // the size before the name, in the same sentence
+    assert.deepEqual(of(salts, "Van ilyen. Az 5 kg-os, vödrös Aquaforest Reef Salt ára 9 000 Ft."), [salts[0]]);
+    assert.deepEqual(of([...amino, "Fauna Marin Min S 50ml - koralltáp"], "Az Aquaforest AF Amino Mix 50 ml-es, a Fauna Marin Min S pedig több méretben van."), [amino[1]]);
+    assert.deepEqual(of([...amino, "Fauna Marin Min S 50ml - koralltáp"], "Az 50 ml-es jó. A Fauna Marin Min S több méretben van."), []);
+    const aquili = ["Aquili Absorbs 1000ml foszfátmegkötő 1000ml", "Aquili Absorbs 1000ml - foszfátmegkötő /100ml"];
+    assert.deepEqual(of(aquili, "Az Aquili Absorbs 1000ml foszfátmegkötő 1000ml ára 9 000 Ft."), [aquili[0]]);
+    const breeze = ["Fauna Marin Skim Breeze - granulátum 1000 ml (870 g)", "Fauna Marin Skim Breeze - granulátum 2000 ml (1,74 kg)"];
+    assert.deepEqual(of(breeze, "A Fauna Marin Skim Breeze 1,74 kg-os zsákja 20 000 Ft."), [breeze[1]]);
+    // no size, or one we did not find: no card
+    assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix jó választás."), []);
+    assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix 250 ml-es kiszerelése nincs a boltban."), []);
+    assert.deepEqual(of(["Aquaforest Reef Salt 5kg", "Aquaforest Reef Salt+ 5kg"], "Az Aquaforest Reef Salt+ jó. Az 5 kg-os 9 000 Ft."), ["Aquaforest Reef Salt+ 5kg"]);
+    for (const names of [["Triton Trace 5ml", "Triton Trace Pro 5ml"], ["Triton Trace Pro 5ml", "Triton Trace 5ml"]])
+      assert.deepEqual(of(names, "A Triton Trace Pro kis kiszerelése, az 5 ml-es 900 Ft."), ["Triton Trace Pro 5ml"]);
+    assert.deepEqual(of([...amino, "Fauna Marin Min S 50ml - koralltáp"], "Az Aquaforest AF Amino Mix 10 ml-es. A Fauna Marin Min S 50 ml-es."), [amino[0], "Fauna Marin Min S 50ml - koralltáp"]);
+  });
+  it("our own name, or a maker whose name is a word too, names no product", () => {
+    const metal = "Acropora - Fém komplex 250ml";
+    assert.deepEqual(of([metal, "Blue Life USA - Coral Rx"], "Az Acropora kollégái segítenek, a Blue Life USA termékeiről is."), []);
+    assert.deepEqual(of([metal, "Acropora - Jód - Fluor komplex 250ml"], "Az Acropora - Fém komplex 250 ml ára 5 000 Ft."), [metal]);
   });
   it("another model or colour than the one the answer says has no card", () => {
     const xr15 = "Ecotech Marine Radion XR15 G6 PRO 95W";

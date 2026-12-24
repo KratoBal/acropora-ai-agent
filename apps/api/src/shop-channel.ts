@@ -1,6 +1,7 @@
 import { isShopCaller, parseAccessTokens, SHOP_TOKENS_ENV } from "./access-tokens.js";
 import type { ProductSearchConfig, ProductSearchOptions, ProductSearchOutcome, searchProducts } from "./product-search.js";
 import type { ConversationStore } from "./app.js";
+import { isSameProduct, lineName } from "./product-pack.js";
 import { saysAnyOf, wordsButTheMakers } from "./product-name-words.js";
 import { pricedByTheShop, readOffer, saidOnThePage, type ShopOffer, type ShopOfferSource } from "./shop-offers.js";
 import { whatItNames, type TurnSearch } from "./product-search-earlier.js";
@@ -304,6 +305,17 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "    lapján látszik.",
     "- Ha a terméknél nincs `price`, de a `variants` soraiban van, akkor változatonként más az ára:",
     "  változatonként mondd, háromnál többnél a legkisebbet és a legnagyobbat.",
+    "- AJÁNLÁS. Ha terméket kér ajánlani, és az adatblokkban van a kérésére illő találat, nevezz meg",
+    "  belőle kettőt vagy hármat (ha csak egy illik, egyet), a teljes nevével és az árával, mindegyiknél",
+    "  fél mondatban, mire való. Csak utána kérdezz vissza, legfeljebb egyet. Csak az adatblokk",
+    '  termékeiből ajánlj, és olyat ne, amelyik "most nem rendelhető".',
+    "- MÉRETFÜGGŐ TERMÉKNÉL (lehabzó, lámpa, szűrő, szivattyú, áramoltató, fűtő, hűtő és hasonló) csak",
+    "  olyat ajánlj, amelyiknek a leírása vagy adata az adatblokkban KIMONDJA, mekkora akváriumhoz való,",
+    "  és a vásárló akváriuma abba belefér. Ezt az adatot mondd is ki. A termék nevében álló szám nem",
+    "  ilyen adat, és ne számolj vagy becsülj helyette. Ha egyik találatnál sem áll ott, ne nevezz meg",
+    "  egyet sem jónak: mondd meg, hogy az adatainkból nem látod, melyik való ekkora akváriumhoz, és hogy",
+    "  ezt a termék lapján vagy a kollégáinknál lehet megnézni. Ha nem mondta meg az akváriuma méretét,",
+    "  azt kérdezd meg. A rosszul méretezett ajánlás rosszabb, mint a visszakérdezés.",
     "- Azt, hogy mikorra érkezik meg egy termék, vagy mennyi idő a beszerzése, ne ígérd és ne becsüld.",
     ...(viewing
       ? [
@@ -338,15 +350,53 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
 /** A size is one word, "250 ml" too: the names write it both ways, and an answer in its own. */
 const plain = (text: string): string =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/(\d) (?=(?:kg|gr?|ml|l|cm|mm|m|w)\b)/g, "$1").trim();
+/** The makers whose names are other words too, so `wordsButTheMakers` keeps them: every first part of the 1981 names that stands before several products (2026-12-24). Acropora is our own. */
+const ONLY_A_MAKER = new Set(["acropora", "ai", "blue life usa", "polyp lab", "polyplab", "two little fishes"]);
 /**
  * "Fauna Marin AMIN 1000ml - aminosav, koralltáp" is told without its description. BUT A MAKER ALONE IS NO NAME: "Fauna Marin - Bacto Reef Balls - baktériumkultúra 250ml" was
  * cut to "Fauna Marin", so its card stood under the price of the AMIN (murena, 2026-12-24). So the parts are taken until one says the product.
  */
-const shortName = (name: string): string => {
+const shortPart = (name: string): string => {
   const parts = name.split(/\s+[-–]\s+/);
-  const says = parts.findIndex((_, index) => wordsButTheMakers(parts.slice(0, index + 1).join(" ")) !== null);
-  return plain(parts.slice(0, says < 0 ? parts.length : says + 1).join(" "));
+  const says = parts.findIndex((_, index) => {
+    const words = parts.slice(0, index + 1).join(" ");
+    return wordsButTheMakers(words) !== null && !ONLY_A_MAKER.has(plain(words));
+  });
+  return parts.slice(0, says < 0 ? parts.length : says + 1).join(" ");
 };
+const shortName = (name: string): string => plain(shortPart(name));
+
+/**
+ * THE PACKS AN ANSWER TELLS BY THEIR SIZES: "Az **Aquaforest AF Amino Mix** ... A 10 ml-es kiszerelés 3 300 Ft, az 50 ml-es 8 500 Ft" says neither "AF Amino Mix 10ml" nor
+ * "50ml", and a recommendation had no card (murena's step 9; measured on the test shop, 2026-12-24). So: the name without its size is said, and this size stands after it, before
+ * another found product is named; or before it in the same sentence, with no other product between ("A 22 kg-os Aquaforest Reef Salt").
+ */
+function saidByTheirSize(answer: string, names: readonly string[]): string[] {
+  const text = ` ${answer.split(/[.!?;:](?=[\s*])|\n/).map(withDecimals).join(" | ")} `;
+  const lines = names.map((name) => plain(lineName(shortPart(name))));
+  const starts = [...new Set(lines)].flatMap((line) => (line ? [...text.matchAll(new RegExp(` ${line.replace(/\+/g, "\\+")}(?= )`, "g"))].map(({ index }) => ({ line, index })) : []));
+  // the longer name is the one said where two begin at the same place
+  const isInside = (one: (typeof starts)[number]) => starts.some((other) => other.line.length > one.line.length && other.index <= one.index && one.index < other.index + other.line.length);
+  const mentions = starts.filter((one) => !isInside(one)).sort((a, b) => a.index - b.index);
+  const sizes = names.map((name) => amountsIn(withDecimals(name)));
+  // where another product stands with its full name, its beginning is not this one's name
+  const inFull = names.filter((name) => text.includes(` ${withDecimals(name)} `));
+  return names.filter((_, index) => {
+    // the same pack twice, one of them near its expiry at another price: the size does not tell which
+    const own = sizes[index]!.filter((size) => !names.some((_, other) => other !== index && lines[other] === lines[index] && sizes[other]!.includes(size)));
+    return mentions.some(({ line, index: from }, at) => {
+      if (line !== lines[index] || inFull.some((name) => name !== names[index] && text.startsWith(` ${withDecimals(name)} `, from))) return false;
+      const next = mentions.slice(at + 1).find((other) => other.line !== line);
+      const sentence = text.lastIndexOf("|", from) + 1;
+      const isFirst = !mentions.slice(0, at).some((other) => other.index >= sentence);
+      const told = amountsIn(text.slice(isFirst ? sentence : from, next?.index));
+      return own.some((size) => told.includes(size));
+    });
+  });
+}
+/** Plain, with "7,5 kg" as one word: "7d5kg". */
+const withDecimals = (text: string): string => plain(text.replace(/(\d)[.,](\d+)(?=\s*(?:kg|gr?|ml|l)(?![\p{L}\d]))/giu, "$1d$2"));
+const amountsIn = (text: string): string[] => text.match(/(?<![a-z0-9])\d+(?:d\d+)?(?:kg|gr?|ml|l)(?![a-z0-9])/g) ?? [];
 
 /** "Radion XR30" in an answer is not the "Radion XR15" that was found: the same letters with another number. */
 const saysAnotherModel = (text: string, name: string): boolean => {
@@ -378,7 +428,13 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
     return longer.reduce((rest, other) => rest.replaceAll(` ${other} `, " | "), text).includes(` ${own} `);
   });
   // "Neptunian Cube - fehér" and "- fekete" have one short name: the one told in full is meant (barracuda on #186)
-  const said = byName.filter(({ name }) => says(plain(name)) || !byName.some((other) => shortName(other.name) === shortName(name) && says(plain(other.name))));
+  const bySize = saidByTheirSize(answer, products.map(({ name }) => name));
+  // and of "Reef Salt - Tengeri só 5kg" and "- Tengeri só 25kg" the one whose size it says
+  const isTold = ({ name }: { name: string }) => says(plain(name)) || bySize.includes(name);
+  const inFull = byName.filter((product) => isTold(product) || !byName.some((other) => shortName(other.name) === shortName(product.name) && isTold(other)));
+  const all = products.filter((product) => inFull.includes(product) || bySize.includes(product.name));
+  // two packs each of two products are four cards: one of each then
+  const said = all.length <= 3 ? all : all.filter(({ name }, index) => all.findIndex((other) => isSameProduct(other.name, name)) === index);
   const named = products.filter(({ name }) => asked?.includes(name));
   const only = products.length === 1 ? products.filter(({ name }) => (saysAnyOf(answer, [name]) && !saysAnotherModel(text, name)) || name === viewing) : [];
   return [said, named, only].find((found) => found.length > 0 && found.length <= 3) ?? [];

@@ -161,7 +161,7 @@ export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withou
 
 /** The question speaks of dosing: by a word of it, or by the water it asks an amount for ("300 literre mennyi kell?"). */
 const ASKS_A_DOSE = /(?<![a-z])(?:adag[a-z]*|mennyi[a-z]* (?:adj|tegy|onts|cseppents|hasznalj)[a-z]*|hany (?:ml|csepp[a-z]*)|(?:milyen gyakran|hanyszor|naponta|hetente|naponkent|hetenkent) (?:adj|tegy|onts|cseppents|hasznalj|kell)[a-z]*)(?![a-z])/;
-const asksADose = (question: string): boolean =>
+export const asksADose = (question: string): boolean =>
   ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
 
 const isWholeList = (result: unknown): boolean => {
@@ -345,6 +345,7 @@ function productMeant(question: string, names: readonly string[]): string[] | nu
   return products.length === 1 ? products[0]! : null;
 }
 
+const sameSizes = (one: ReadonlySet<string>, other: ReadonlySet<string>): boolean => one.size === other.size && [...one].every((size) => other.has(size));
 /** So many products are searched for the asked pack when the earlier question fits several. */
 const PRODUCTS_TRIED = 3;
 /**
@@ -371,6 +372,11 @@ async function otherPacks(
     return { outcome: sizes.size > 0 && classifyProductContext(here) === "hits" ? here : await bySearch(base) };
   }
   if (products.length === 0 || products.length > PRODUCTS_TRIED || sizes.size === 0 || products.some(([name]) => mayName(question, name!))) return null;
+  // "22kg" after "Mennyibe kerül az Aquaforest Reef Salt 22 kg?" is the same question again: what it found then is the answer now too (murena, 2026-12-24)
+  if (sameSizes(sizes, sizesOf(plainOf(question)))) {
+    const again = onlyHits(found, (name) => products.some(([base]) => ofProduct(base!)(name)));
+    if (classifyProductContext(again) === "hits") return { outcome: withoutKnowledge(again) };
+  }
   const packs = await Promise.all(products.map(([base]) => bySearch(base!)));
   const failed = packs.find((pack) => !pack.ok);
   if (failed) return { outcome: failed };
