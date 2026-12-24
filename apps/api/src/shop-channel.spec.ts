@@ -241,6 +241,33 @@ describe("the shop's own price and availability", () => {
     }
   });
 
+  it("a sale is told as the page writes it, and none where the page writes none (acrobot 80962)", async () => {
+    const offer = { sku: "AMIN1000", variant: "", priceHuf: 11900, availability: "orderable" };
+    const told = async (previousPriceHuf?: unknown) => {
+      offers = () => Response.json({ offers: [{ ...offer, previousPriceHuf, discountPercent: 13 }] });
+      const body = { message: "Mennyibe kerül a Fauna Marin AMIN 1000ml?", history: [], viewing: AMIN.name, viewingOffers: [{ ...offer, previousPriceHuf }] };
+      assert.equal((await chat(body, { "x-client-key": "sale" })).statusCode, 200);
+      return asked[0]!.instructions;
+    };
+    const sale = await told(13800);
+    assert.match(sale, /"gross": 11900,\s+"currency": "HUF",\s+"previousLowest": 13800/);
+    assert.match(sale, /A lapon most ez áll: 11 900 Ft \(korábbi legalacsonyabb ár: 13 800 Ft\), rendelhető\./);
+    // none, not sent yet, no lower than the price now, or unreadable: the price stands alone
+    for (const none of [null, undefined, 11900, 9000, "13800"]) {
+      const instructions = await told(none);
+      assert.match(instructions, /"gross": 11900,\s+"currency": "HUF"\s+\}/, String(none));
+      assert.match(instructions, /A lapon most ez áll: 11 900 Ft, rendelhető\./, String(none));
+    }
+    assert.match(shopInstructions({ history: [] }), /a termék lapja nem jelöl árcsökkentést/);
+  });
+
+  it("one variant on sale: each has its own line, though the prices now are the same", async () => {
+    offers = () => Response.json({ offers: [{ sku: "A", variant: "fehér", priceHuf: 9000, previousPriceHuf: 12000, availability: "orderable" }, { sku: "B", variant: "fekete", priceHuf: 9000, previousPriceHuf: null, availability: "orderable" }] });
+    await chat({ message: "Mennyibe kerül a Fauna Marin AMIN 1000ml?", history: [] }, { "x-client-key": "sale" }, [{ ...AMIN, sku: "A", variants: ["A", "B"].map((sku) => ({ sku, name: null })) }]);
+    assert.equal(asked[0]!.instructions.split('"previousLowest"').length - 1, 1);
+    assert.equal(asked[0]!.instructions.split('"gross": 9000').length - 1, 2);
+  });
+
   it("the open page's price and mark are told with its name", async () => {
     const viewingOffers = [{ sku: "AMIN1000", variant: "", priceHuf: 19000, availability: "orderable" }];
     await ask({ message: "Mennyibe kerül?", viewing: AMIN.name, viewingOffers });

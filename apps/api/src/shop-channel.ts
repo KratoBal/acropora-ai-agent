@@ -316,6 +316,11 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
     "  egyet sem jónak: mondd meg, hogy az adatainkból nem látod, melyik való ekkora akváriumhoz, és hogy",
     "  ezt a termék lapján vagy a kollégáinknál lehet megnézni. Ha nem mondta meg az akváriuma méretét,",
     "  azt kérdezd meg. A rosszul méretezett ajánlás rosszabb, mint a visszakérdezés.",
+    "- AKCIÓ. Ha az ár mellett `previousLowest` áll, vagy a lapon korábbi legalacsonyabb ár: a termék most",
+    "  akciós. Mondd meg a mostani árat, és azt, hogy a korábbi legalacsonyabb ár mennyi volt; százalékot",
+    "  és megtakarítást ne számolj. Ha nem áll ott ilyen: a termék lapja nem jelöl árcsökkentést, ezt mondd,",
+    "  ha kérdezik, magadtól pedig ne hozd szóba, hogy akciós vagy nem akciós. Azt, hogy meddig tart egy",
+    "  akció, vagy mikor lesz, nem tudod.",
     "- Azt, hogy mikorra érkezik meg egy termék, vagy mennyi idő a beszerzése, ne ígérd és ne becsüld.",
     ...(viewing
       ? [
