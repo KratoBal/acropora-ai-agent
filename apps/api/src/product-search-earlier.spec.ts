@@ -273,12 +273,39 @@ describe("the search of a question that names no product", () => {
         // a subject of its own, in small letters, after a sentence about the asked one (barracuda, 80519)
         "Az AMIN jó választás. Az energy adagja naponta 0,5 ml 100 literre.", "Az AMIN jó választás. A magnézium adagja naponta 0,5 ml 100 literre.", "Az AMIN mellé a magnézium is kell. Abból naponta 0,5 ml 100 literre.",
         "Az AMIN jó választás. A koralltáp adagja naponta 0,5 ml 100 literre.",
+        // the sentence before recommends another one instead of it, or beside it (barracuda, 80578)
+        "Az AMIN helyett magnéziumot adj. Belőle naponta 0,5 ml 100 literre.", "Az AMIN helyett magnéziumot adj. Általában naponta 0,5 ml 100 literre.", "Az AMIN helyett magnéziumot adj.\nAdagolás:\n- naponta 0,5 ml 100 literre",
+        "Az AMIN mellé az energy is kell. Az adagja naponta 0,5 ml 100 literre.", "Az AMIN jó, de az energy jobb. Ennek adagja naponta 0,5 ml 100 literre.", "Az AMIN helyett az energy kell: naponta 0,5 ml 100 literre.",
         // the heading says something else, there are two of them, or the line over it is about another product
         "Az AMIN jó választás.\nAz energy adagolása:\n- naponta 0,5 ml 100 literre", "Az AMIN jó választás.\nAdagolás:\nA gyártó szerint:\n- naponta 0,5 ml 100 literre", "Az Aquaforest Energy is jó.\nAdagolás:\n- naponta 0,5 ml 100 literre",
         "Az AMIN jó választás.\nAdagolás:\n- energy: naponta 0,5 ml 100 literre", "Az AMIN jó választás. Ez a gyártó ajánlása. Naponta 0,5 ml 100 literre.",
         "A kalkwasser adagja naponta 0,5 ml 100 literre.", "A másik adagja naponta 0,5 ml 100 literre.", "Mindkettőből naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), false, text);
+    });
+    /*
+      THE MAKER'S SOURCE ON ANOTHER PACK (acrobot 80555). RED IF the AMIN 1000 ml, whose dose stands on our shop's page, is refused beside the 250 ml with the same one from the maker;
+      or if another brand, another product, another dose, another mode, or a pack that says no dose itself is enough.
+    */
+    it("stands on the maker's source of another pack", async () => {
+      const said = (value: string, source: string, mode = "FIXED") => [fact("dosingMode", mode), fact("dosing", value, source)];
+      const [SHOP, MAKER, D] = ["SUPPLIER_PAGE", "MANUFACTURER_PAGE", "0.5 ml/100 L/day"];
+      const small = "Fauna Marin AMIN 250ml - aminosav, koralltáp", middle = "Fauna Marin AMIN 500ml - aminosav, koralltáp";
+      const doseWith = async (...of: [string, string | null, object[]][]) =>
+        (await ask(ASKS, { ok: true, result: { hits: of.map(([name, brand, knowledge]) => ({ name, brand, knowledge })) } })).turn.dose;
+      const big: [string, string, object[]] = [amin, "Fauna Marin", said(D, SHOP)];
+      assert.deepEqual(await doseWith(big, [small, "Fauna Marin", said(D, MAKER)]), { value: D, names: [amin] });
+      for (const [why, ...of] of [
+        ["no maker anywhere", big, [small, "Fauna Marin", said(D, SHOP)]],
+        ["another brand", big, [small, "Másik", said(D, MAKER)]],
+        ["no brand", big, [small, null, said(D, MAKER)]],
+        ["another product", big, ["Fauna Marin Balling 250ml", "Fauna Marin", said(D, MAKER)]],
+        ["another dose on the shop's page of a third pack", big, [small, "Fauna Marin", said(D, MAKER)], [middle, "Fauna Marin", said("1 ml/100 L/day", SHOP)]],
+        ["another dose of another brand's pack", big, [small, "Fauna Marin", said(D, MAKER)], [middle, "Másik", said("1 ml/100 L/day", SHOP)]],
+        ["another mode", big, [small, "Fauna Marin", said(D, MAKER)], [middle, "Fauna Marin", [fact("dosingMode", "TEST_DEPENDENT")]]],
+        ["the asked pack says none", [amin, "Fauna Marin", []], [small, "Fauna Marin", said(D, MAKER)]]
+      ] as [string, ...[string, string | null, object[]][]][])
+        assert.equal(await doseWith(...of), undefined, why);
     });
     it("goes out for a product whose name has no telling word", async () => {
       const name = "Fauna Marin Red M 500ml - alga elleni szer", question = "Mennyibe kerül a Fauna Marin Red M 500ml?";

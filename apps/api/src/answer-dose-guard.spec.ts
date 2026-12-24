@@ -1100,3 +1100,53 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
       passes(text, none);
   });
 });
+
+/**
+ * THE GOOD ANSWERS OF 2026-12-24 (the model measurement: the guard replaced 35 good ones of 300). RED IF a pack's size after the name is a dose where the sentence says what the
+ * product is or gives its catalogued dose, if a portion of fish food or a glass tank is one, or if anything else goes out with them.
+ */
+describe("a pack's size, a portion of food and a glass tank are no dose", () => {
+  const hits: ProductSearchOutcome = {
+    ok: true,
+    result: { hits: [{ name: "Fauna Marin AMIN 1000ml - aminosav, koralltáp", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }, { name: "Aquaforest Energy 50ml" }] }
+  };
+  it("lets the good ones out", () => {
+    for (const text of [
+      "Az Aquaforest Energy 50 ml koralltáp-koncentrátum; a tétel lejárt.", "Az Aquaforest Energy 50 ml koralltáp, a kérdezett tétel nevében 2022.10-es lejárat szerepel.",
+      "Az Aquaforest Energy 50 ml korallok táplálására szolgáló koncentrátum.",
+      "A Fauna Marin AMIN 1000 ml egy koralloknak szánt aminosav- és vitaminkészítmény. Bruttó ára **29 990 Ft**.",
+      "A Fauna Marin AMIN 1000 ml egy korallok számára készült aminosav- és vitaminkészítmény.",
+      "A Fauna Marin AMIN 1000 ml adagolása **100 liter akváriumvízre naponta 0,5 ml**, a forgalmazó adatai szerint.",
+      "A **Fauna Marin AMIN (1000 ml)** adagolása a forgalmazó adatai szerint **naponta 0,5 ml 100 liter akváriumvízhez**.",
+      "A Fauna Marin AMIN 1000 ml adagolása **100 literenként naponta 0,5 ml**.", "A Fauna Marin AMIN 1000 ml adagja a gyártó szerint naponta 0,5 ml 100 literre.",
+      "A felnőtteknek általában napi **1–2 kis adag** elég: annyit adj, amennyit rövid idő alatt maradéktalanul megesznek.",
+      "A Red Sea Reefer egy üveg medence, ami stabil alapot ad egy nagy tengeri akváriumhoz."
+    ])
+      assert.equal(guardAnswerDoses(text, hits).ok, true, text);
+  });
+  it("stops what only looks like them", () => {
+    for (const text of [
+      "Az Aquaforest Energy 50 ml koralltáp, 3 korallhoz.", "Az Aquaforest Energy 50 ml koralltáp, három korallhoz.", "Az Aquaforest Energy 50 ml koralltáp naponta.",
+      "Az Aquaforest Energy 50 ml koralltáp, közvetlenül az akváriumba.", "Az Aquaforest Energy 50 ml koralltáp minden korallnak.",
+      "Az Aquaforest Energy 50 ml koralltáp, ennyit adj.", "Az Aquaforest Energy 50 ml koralltáp, ez egy hétre való.",
+      "Az Aquaforest Energy 50 ml koralltáp, két medence kapja.", "Az Aquaforest Energy 50 ml a koralltáp mennyisége.", "Az Aquaforest Energy 50 ml korallok táplálására.",
+      "Az Aquaforest Energy 50 ml a korallok adagja.", "Reggel az Aquaforest Energy 50 ml koralltáp.", "Az Aquaforest Energy 50 ml koralltáp, kortyonként.",
+      "Az Aquaforest Energy 50 ml koralltáp, a felét most, a felét később.", "Az Aquaforest Energy 50 ml egy medencének szánt koralltáp.",
+      "Az Aquaforest Energy 50 ml egy etetésnek szánt koralltáp.", "Az Aquaforest Energy 50 ml egy korallnak szánt adag.",
+      "Az AMIN 1000 ml adagolása 100 literre naponta 5 ml.", "Az AMIN 1000 ml adagolása 200 literre naponta 0,5 ml.", "Az AMIN 1000 ml adagolása 100 literre hetente 0,5 ml.",
+      "Az AMIN 1000 ml adagolása az energy szerint naponta 0,5 ml 100 literre.", "Az AMIN 1000 ml adagolása két flakon, naponta 0,5 ml 100 literre.",
+      "Az AMIN 1000 ml adagolása 3 naponta 0,5 ml 100 literre.", "Az AMIN 1000 ml adagja és az energy adagja naponta 0,5 ml 100 literre.",
+      "Az AMIN 1000 ml adagolása naponta 0,5 ml 100 literre, majd 1 ml.", "Az AMIN 1000 ml adagolása nem naponta 0,5 ml 100 literre.",
+      "Az AMIN 1000 ml adagolása 100 literre naponta 0,5 ml, 300 literre 1,5 ml.",
+      "Az AMIN 1000 ml adagolása 100 literre naponta 0,5 ml, az Aquaforest Energy 50 ml is ennyi.",
+      "Az Aquaforest Energy 50 ml adagolása és az AMIN: naponta 0,5 ml 100 literre.", "Napi 1–2 kis adag AMIN elég: annyit adj, amennyit megesznek.",
+      "Napi 2 adag kalkwasser, amennyit megesznek.", "Napi 2 adag koralltáp, amit a korallok megesznek.", "Napi 2 adag jód, amit megesznek.",
+      "Napi 2 adag aminosav, amennyit megesznek.", "Napi 2 kanál, amennyit megesznek.", "Napi 2 adag 100 literre, amennyit megesznek.",
+      "Napi 2 adag energy, amennyit megesznek.", "Napi 2 adag mindkettőből, amennyit megesznek.", "Hetente 2 adag nitrátcsökkentő, a baktériumok megeszik.",
+      "Napi 1 adag vitamin, a halak megeszik.", "Napi 12 kis adag elég, annyit adj, amennyit megesznek.", "Az Aquaforest Energy 50 ml koralltáp, a tétel 2022.10 ml.",
+      "Az Aquaforest Energy 50 ml koralltáp 3 adag."
+    ])
+      assert.equal(guardAnswerDoses(text, hits).ok, false, text);
+  });
+  it("speaks to the customer as the shop does", () => assert.doesNotMatch(DOSE_GUARD_FALLBACK, /nézze|kérdezze|Kérjük/));
+});
