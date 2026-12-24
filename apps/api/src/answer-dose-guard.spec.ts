@@ -1235,6 +1235,18 @@ describe("an abbreviation written out, and advice without an amount", () => {
     assert.equal(ok(SPS.replace("SPS (Small Polyp Stony – kis polipú kőkorallok)", "LPS-koralloknál (Large Polyp Stony, nagy polipú kőkorallok)"), earlier), true);
     for (const text of CALCIUM) assert.deepEqual(guardAnswerDoses(text, none), { ok: true, doseStatements: 0 });
   });
+  /* The question set of 14:15 UTC the same day, on 2850bad (acrobot 80716). */
+  it("a portion of fish food is no dose when a semicolon parts it from what they eat up", () => {
+    const fish = "Egy pár *Amphiprion ocellaris* (ocellaris bohóchal) számára **legalább 75–80 literes, bejáratott tengeri akváriummal** érdemes tervezni. Ha más halakat is tartanál mellettük, a szükséges méretet a teljes halállományhoz igazítsd. Búvóhelyet adj nekik, de anemónára nincs szükségük.\n\n**Etetés:** Mindenevők. Alaptápnak megfelel a tengeri halaknak készült, megfelelő szemcseméretű granulátum vagy lemezes eleség. Ezt váltogathatod fagyasztott mizisszel vagy sórákkal. Kifejlett halaknak általában napi 1–2 kis adag elég; egyszerre csak annyit adj, amennyit rövid idő alatt elfogyasztanak.";
+    assert.deepEqual(guardAnswerDoses(fish, none), { ok: true, doseStatements: 0 });
+    const portion = "napi 1–2 kis adag elég";
+    for (const other of ["napi 1–2 kis adag AMIN elég", "napi 1–2 kis adag aminosav elég", "napi 1–2 kis adag nitrátcsökkentő elég", "napi 10 kis adag elég", "napi 1–2 kis adag elég 100 literre"])
+      assert.equal(ok(fish.replace(portion, other), none), false, other);
+    // without the fish, or without what they eat up beside it, it may be anything's
+    assert.equal(ok(fish.replace("Kifejlett halaknak általában", "Általában"), none), false);
+    for (const after of ["", " egyszerre csak annyit adj, amennyit a címke ír.", " egyszerre csak annyi AMIN-t adj, amennyit rövid idő alatt elfogyasztanak."])
+      assert.equal(ok(`Kifejlett halaknak általában ${portion};${after}`, none), false, after);
+  });
   it("only the abbreviation's own words may stand in the bracket", () => {
     for (const inside of ["Red Sea Energy", "Small Polyp Stony, Aquaforest Energy", "Red Sea polipú kőkorallok", "Small Polyp Stony, naponta 5 ml", ""])
       assert.equal(ok(SPS.replace("Small Polyp Stony – kis polipú kőkorallok", inside), earlier), inside === "", inside);
