@@ -316,11 +316,19 @@ describe("the shop's own price and availability", () => {
       }
     });
     it("a confirmed dose does not stay when its neighbour was left out", async () => {
-      const known = { ...MIX, knowledge: [{ field: "dosing", value: "1 drop/100 L/day" }, { field: "dosingMode", value: "FIXED" }] };
-      const outcome = { ok: true as const, result: { hits: [known], totalMatched: 1 } };
-      const confirmed = "Az AF Amino Mix adagja naponta 1 csepp 100 literre.";
-      assert.equal(guardAnswerDoses(confirmed, outcome).ok, true);
-      assert.equal(withoutDoseSentences(`${confirmed} Hetente 5 ml is jó 200 literre.`, outcome, false), null);
+      // the second one has no word that points at a dose: only the guard's own count holds it back
+      for (const [value, confirmed] of [
+        ["1 drop/100 L/day", "Az AF Amino Mix adagja naponta 1 csepp 100 literre."],
+        ["0.5 ml/100 L/day", "Az AF Amino Mix adagja 0,5 ml / 100 liter / nap."]
+      ] as const) {
+        const known = { ...MIX, knowledge: [{ field: "dosing", value }, { field: "dosingMode", value: "FIXED" }] };
+        const outcome = { ok: true as const, result: { hits: [known], totalMatched: 1 } };
+        assert.deepEqual(guardAnswerDoses(confirmed, outcome), { ok: true, doseStatements: 1 });
+        const second = "Hetente 5 ml elég 200 literre.";
+        assert.equal(withoutDoseSentences(`${confirmed} ${second}`, outcome, false), null, confirmed);
+        // the same sentence is left out where no confirmed dose stands beside it
+        assert.deepEqual(withoutDoseSentences(`${GOOD} ${second}`, outcome, false), { answer: GOOD, leftOut: 1 });
+      }
     });
     it("another caller's answer goes as before", async () => {
       let call = 0;
