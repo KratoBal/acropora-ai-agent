@@ -113,7 +113,7 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
-import { searchProducts } from "./product-search.js";
+import { searchProductsForTurn } from "./product-search-earlier.js";
 import { classifyRequest, type RecentTurn } from "./request-prefilter.js";
 import {
   PREFILTER_MODEL_LABEL,
@@ -1156,8 +1156,16 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * gets its own paragraph in the prompt. An outage must not read like an
      * empty catalogue.
      */
-    const productSearch = await searchProducts({ query: message });
-    const productContext = productContextInstructions(productSearch);
+    // a question that names no product ("és mennyi az ára?") is answered from the product the customer asked about before (card c5c07674)
+    const { outcome: productSearch, fromEarlierQuestion } = await searchProductsForTurn(
+      message,
+      history
+        .slice(0, -1)
+        .filter((item) => item.role === "user")
+        .map((item) => item.content)
+        .reverse()
+    );
+    const productContext = productContextInstructions(productSearch, fromEarlierQuestion);
     /**
      * The same search, in the shape the surface reads.
      *
@@ -1165,7 +1173,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * classifier - so "what the model was told" and "what we report it was
      * told" are one claim, not two that can drift.
      */
-    const productContextSeen = productContextSummary(productSearch);
+    const productContextSeen = productContextSummary(productSearch, fromEarlierQuestion);
 
     if (!productSearch.ok) {
       request.log.warn(

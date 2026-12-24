@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { NO_PRODUCT_CONTEXT_INSTRUCTIONS } from "./no-product-context.js";
 import {
   EMPTY_RESULT_INSTRUCTIONS,
+  NO_PRICE_WITHOUT_DATA,
   KNOWLEDGE_ANSWER_RULES,
   PRODUCT_CONTEXT_CLOSE,
   PRODUCT_CONTEXT_OPEN,
@@ -154,9 +155,35 @@ describe("what the model is told about the catalogue", () => {
       assert.ok(!other.includes(UNKNOWN_VALUE_RULES));
   });
 
+  /*
+    HOW THE DATA ARE SAID (findings 3 and 4 of the measurement on 2026-12-24). The words are the model's to follow, a test cannot prove that it does; this
+    pins what it is told, and that a price is ruled out in every branch without product data.
+  */
+  it("a blokk belső szavai nem mehetnek a vásárlónak, és a saját ár és készlet kivétel az élő adat szabálya alól", () => {
+    const rules = productContextInstructions(withHits).split(PRODUCT_CONTEXT_OPEN)[0]!.replace(/\s+/g, " ");
+    for (const must of [
+      "se mezőnevet (`price`, `quantity`, `source`), se értéket (`acropora`, `unas`, `FIXED`, null), se időbélyeget",
+      "a bruttó, egész forintban, ezres tagolással (pl. 11 500 Ft)",
+      "A nettót csak akkor mondd, ha azt kérdezik, egész forintra kerekítve",
+      "ezekre az ÉLŐ VAGY AKTUÁLIS ADAT szabálya nem vonatkozik",
+      "mellé ne írd azt, hogy a készletet vagy az árat nem látod, vagy hogy nincs élő adatod"
+    ])
+      assert.ok(rules.includes(must), must);
+  });
+
+  it("termékadat nélkül egyik ágban sincs ár, becslésnek sem", () => {
+    for (const branch of [EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
+      assert.ok(branch.includes(NO_PRICE_WITHOUT_DATA));
+    assert.match(NO_PRICE_WITHOUT_DATA, /összeget, ártartományt, nagyságrendet[\s\S]*akkor sem, ha becslést kérnek[\s\S]*ne nevezd tévesnek/);
+    assert.match(NO_PRODUCT_CONTEXT_INSTRUCTIONS, /no amount, no range, no order of magnitude,[\s\S]*not even when an estimate is asked for/);
+    // only where a new search can use it
+    assert.match(EMPTY_RESULT_INSTRUCTIONS, /írja le a termék pontos\s+nevét/);
+    assert.doesNotMatch(SEARCH_UNAVAILABLE_INSTRUCTIONS, /pontos\s+nevét/);
+  });
+
   it("a szabályok sorszáma folytonos, és mindegyik egyszer áll", () => {
     const rules = productContextInstructions(withHits).split(PRODUCT_CONTEXT_OPEN)[0]!;
-    assert.deepEqual([...rules.matchAll(/^(\d)\. /gm)].map((m) => m[1]), ["1", "2", "3", "4", "5"]);
+    assert.deepEqual([...rules.matchAll(/^(\d)\. /gm)].map((m) => m[1]), ["1", "2", "3", "4", "5", "6", "7"]);
   });
 
   it("a null és a 0 változatlanul megy a modell elé, egyik sem lesz a másik", () => {

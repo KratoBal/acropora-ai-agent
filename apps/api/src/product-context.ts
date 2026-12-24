@@ -23,6 +23,18 @@ export const PRODUCT_CONTEXT_OPEN = "<<<TERMEKADAT>>>";
 export const PRODUCT_CONTEXT_CLOSE = "<<<TERMEKADAT VEGE>>>";
 
 /**
+ * NO PRODUCT DATA, NO PRICE, NOT EVEN ROUGHLY (acrobot 79954; measured on 2026-12-24). Asked for "egy becslés is elég", the model gave a magnitude or a range in 5 of
+ * 21 answers ("néhány ezer forintos", "20 000-40 000 Ft") and let the customer count a discount in a sixth. And it called its own earlier, right price a
+ * mistake, because it no longer saw the data that price had come from.
+ */
+export const NO_PRICE_WITHOUT_DATA = [
+  "ÁR TERMÉKADAT NÉLKÜL: ne mondj összeget, ártartományt, nagyságrendet, árszintet vagy",
+  "várható kedvezményt, akkor sem, ha becslést kérnek. Ha korábban ebben a beszélgetésben",
+  "már mondtál árat vagy készletet, ne nevezd tévesnek vagy kitaláltnak: csak annyit",
+  "mondj, hogy most nem tudod újra megnézni."
+].join("\n");
+
+/**
  * What the model is told when the search ran and the catalogue had nothing.
  *
  * Deliberately NOT the same text as the outage case. "We looked and there is
@@ -36,7 +48,11 @@ export const EMPTY_RESULT_INSTRUCTIONS = [
   "Ettől még nem állíthatod, hogy nem tartunk ilyet: a keresés a kérdés",
   "szavaira épül, és egy termék más néven is szerepelhet. Amit mondhatsz: erre",
   "a keresésre nem jött találat, és hogy pontosabb megnevezéssel érdemes újra",
-  "próbálni. A világról szóló tudásodat ettől függetlenül add meg."
+  "próbálni. A világról szóló tudásodat ettől függetlenül add meg.",
+  "",
+  NO_PRICE_WITHOUT_DATA,
+  "Ha az árunkat vagy a készletünket kérdezi, kérd meg, hogy írja le a termék pontos",
+  "nevét, mert arra rá tudunk keresni."
 ].join("\n");
 
 /**
@@ -53,7 +69,9 @@ export const SEARCH_UNAVAILABLE_INSTRUCTIONS = [
   "Ezért a kínálatunkról, az árainkról és a készletünkről ne állíts semmit:",
   "sem igent, sem nemet. A világról szóló tudásodat add meg teljesen, és ha a",
   "kérdés a készletünkre irányult, mondd meg egy tagmondatban, hogy ezt most",
-  "nem látod - de ne ezzel kezdd a választ."
+  "nem látod - de ne ezzel kezdd a választ.",
+  "",
+  NO_PRICE_WITHOUT_DATA
 ].join("\n");
 
 /**
@@ -125,6 +143,41 @@ export const UNKNOWN_VALUE_RULES = [
 ].join("\n");
 
 /**
+ * HOW IT IS SAID (card c5c07674, findings 3 and 4 of the measurement on 2026-12-24). The model read the block aloud: "quantity: 0, source: acropora", a timestamp, "a
+ * `price` mező üres", "a FIXED adagolási módot", a net price with four decimals. And beside the stock it had just given it said it has no live stock data: the
+ * fixed live-data rule (`live-data.ts`) says it sees nothing that changes, and nothing here said that our own price and stock are the exception.
+ */
+export const PLAIN_WORDS_RULES = [
+  "6. Úgy beszélj, ahogy az eladó a vásárlóval. Az adatblokk belső szavait ne írd le: se",
+  "   mezőnevet (`price`, `quantity`, `source`), se értéket (`acropora`, `unas`, `FIXED`,",
+  "   null), se időbélyeget, és ne említs adatblokkot, mezőt vagy üres mezőt sem.",
+  "   - Ár: a bruttó, egész forintban, ezres tagolással (pl. 11 500 Ft). A nettót csak akkor",
+  "     mondd, ha azt kérdezik, egész forintra kerekítve.",
+  "   - Készlet: szóval (pl. 3 darab van raktáron, most nincs raktáron).",
+  "7. A blokkban álló ár és készlet a mi saját, most lekérdezett adatunk, ezekre az ÉLŐ VAGY",
+  "   AKTUÁLIS ADAT szabálya nem vonatkozik. Amit innen megmondtál, mellé ne írd azt, hogy a",
+  "   készletet vagy az árat nem látod, vagy hogy nincs élő adatod."
+].join("\n");
+
+/**
+ * WHOSE DATA THIS IS, when the block was found for an earlier question (`product-search-earlier.ts`; acrobot 80108). THE DANGER: the question now names another product,
+ * one we did not find, and the earlier one's price is said for it. So the block is announced as what it is, and a price from it carries the product's name.
+ */
+export const EARLIER_QUESTION_RULES = [
+  "FIGYELEM, KORÁBBI KÉRDÉS TERMÉKE: a vásárló MOSTANI kérdésére a keresés nem talált",
+  "terméket. Az alábbi adatblokk egy KORÁBBI kérdésére talált termékek most lekérdezett adata.",
+  "- Csak akkor használd, ha a mostani kérdés ugyanerről a termékről szól: nem nevez meg",
+  '  terméket ("és mennyi az ára?", "van raktáron?"), vagy ugyanezt a terméket nevezi meg.',
+  "- Ha a mostani kérdés MÁSIK terméket, márkát, típust vagy kiszerelést nevez meg, arról",
+  "  nincs adatunk: mondd ki, hogy arra nem találtunk terméket, és kérd a pontos nevét. A",
+  "  blokkban álló árat, készletet és adagot ilyenkor ne mondd, hasonlításnak vagy",
+  "  becslésnek sem.",
+  "- Ha a blokkból árat, készletet vagy adagot mondasz, ugyanabban a mondatban nevezd meg",
+  "  a terméket a blokkban álló nevén.",
+  "- Ha a mostani kérdés nem termékről szól, a blokkot ne hozd szóba."
+].join("\n");
+
+/**
  * The block itself: the projection, verbatim, between two markers.
  *
  * The projection travels as JSON and is NOT rewritten here. The OS versions
@@ -135,7 +188,8 @@ export const UNKNOWN_VALUE_RULES = [
  * only survives if this side passes them through untouched.
  */
 export function productContextInstructions(
-  outcome: ProductSearchOutcome
+  outcome: ProductSearchOutcome,
+  fromEarlierQuestion = false
 ): string {
   const state = classifyProductContext(outcome);
 
@@ -152,11 +206,14 @@ export function productContextInstructions(
   if (state === "empty") return EMPTY_RESULT_INSTRUCTIONS;
 
   return [
-    "Az alábbi adatblokk a saját katalógusunkból való, erre a kérdésre keresve.",
+    ...(fromEarlierQuestion ? [EARLIER_QUESTION_RULES, ""] : []),
+    fromEarlierQuestion
+      ? "Az alábbi adatblokk a saját katalógusunkból való, a korábbi kérdésre keresve."
+      : "Az alábbi adatblokk a saját katalógusunkból való, erre a kérdésre keresve.",
     "Amit itt látsz, arról beszélhetsz: ez a mi termékadatunk.",
     "",
     "SZABÁLYOK AZ ADATBLOKKRA:",
-    "1. Az árat és a készletet ÚGY add vissza, ahogy itt áll. Ne kerekítsd, ne",
+    "1. A bruttó árat és a készletet ÚGY add vissza, ahogy itt áll. Ne kerekítsd, ne",
     "   számold át, és ne fogalmazd újra: a mezők azért strukturáltak, hogy ne",
     "   szöveggé váljanak.",
     UNKNOWN_VALUE_RULES,
@@ -165,6 +222,7 @@ export function productContextInstructions(
     "4. Konkrét terméket továbbra sem ajánlasz megvételre, akkor sem, ha itt",
     "   szerepel. Leírni, összehasonlítani, magyarázni szabad.",
     KNOWLEDGE_ANSWER_RULES,
+    PLAIN_WORDS_RULES,
     "",
     PRODUCT_CONTEXT_OPEN,
     JSON.stringify(outcome.result, null, 2),
@@ -239,10 +297,13 @@ export interface ProductContextSummary {
    * local edit is what the model read; "unas" means the mirrored text.
    */
   descriptionSources: string[];
+  /** Only there, and only true, when the products were found for an earlier question of the customer (`product-search-earlier.ts`). */
+  fromEarlierQuestion?: true;
 }
 
 export function productContextSummary(
-  outcome: ProductSearchOutcome
+  outcome: ProductSearchOutcome,
+  fromEarlierQuestion = false
 ): ProductContextSummary {
   const state = classifyProductContext(outcome);
 
@@ -274,6 +335,7 @@ export function productContextSummary(
       typeof result.projectionVersion === "number"
         ? result.projectionVersion
         : null,
-    descriptionSources: [...sources].sort()
+    descriptionSources: [...sources].sort(),
+    ...(fromEarlierQuestion ? { fromEarlierQuestion: true as const } : {})
   };
 }
