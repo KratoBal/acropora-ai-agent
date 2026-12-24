@@ -134,6 +134,12 @@ import { wholeAnswer } from "./answer-length.js";
 import { CHAT_REASONING_EFFORT_ENV, chatModel, reasoningOf, tokenDetails } from "./chat-model.js";
 import { DOSE_GUARD_FALLBACK, DOSE_WHICH_PRODUCT, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
 import {
+  DOSE_REWRITE_FIRST_CALL_AT_MOST_MS,
+  DOSE_REWRITE_TIMEOUT_MS,
+  doseRewriteNote,
+  type DoseRewriteOutcome
+} from "./dose-rewrite.js";
+import {
   LINK_GUARD_FALLBACK,
   LINK_RULE_INSTRUCTIONS,
   guardAnswerLinks,
@@ -298,6 +304,17 @@ export function readUsage(response: unknown): MessageUsage | undefined {
     parsed.totalTokens === undefined
     ? undefined
     : parsed;
+}
+
+/** The stored cost of an answer that took two model calls. */
+function addUsage(first: MessageUsage | undefined, second: MessageUsage | undefined): MessageUsage | undefined {
+  if (!first || !second) return first ?? second;
+  const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
+  return {
+    inputTokens: sum(first.inputTokens, second.inputTokens),
+    outputTokens: sum(first.outputTokens, second.outputTokens),
+    totalTokens: sum(first.totalTokens, second.totalTokens)
+  };
 }
 
 /**
@@ -1240,7 +1257,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // one reading for the call, the stored row and the reply
       const chosen = chatModel();
       const modelStartedAt = Date.now();
-      const response = await openai.responses.create({
+      // one set of parameters for the answer and for its one rewrite
+      const modelCall = {
         model: chosen.model,
         instructions: chatInstructions(resolvedCustomer, productContext, {
           colleagueOfferActive: offerActive,
@@ -1248,11 +1266,11 @@ export function buildApp(dependencies: AppDependencies = {}) {
           linkRule,
           glossary: glossaryNow.text
         }),
-        input: modelInput,
         ...reasoningOf(chosen),
         max_output_tokens: chosen.maxOutputTokens,
         store: false
-      }, { signal: deadline.signal });
+      };
+      const response = await openai.responses.create({ ...modelCall, input: modelInput }, { signal: deadline.signal });
       const modelMs = Date.now() - modelStartedAt;
 
       // The end of an answer that was stopped is not a sentence (`answer-length.ts`): what is judged and sent is what was said whole.
@@ -1272,11 +1290,50 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // the model's sentence is not (it may quote the customer).
       // A sentence ABOUT a confirmed dose, with no amount in it, is left out of
       // the answer instead of costing it.
-      const {
+      let {
         answer: modelText,
         leftOut: doseTalkLeftOut,
         result: doseGuard
       } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
+      // ONE REWRITE FOR A STOPPED ANSWER (`dose-rewrite.ts`): the same guard reads it from the beginning.
+      const firstDoseGuard = doseGuard;
+      let doseRewrite: { rule: string; outcome: DoseRewriteOutcome } | null = null;
+      let rewriteUsage: MessageUsage | undefined;
+      if (!firstDoseGuard.ok && !deadline.expired()) {
+        const rule = firstDoseGuard.rule;
+        const rewriteStartedAt = Date.now();
+        let outcome: DoseRewriteOutcome = "slow";
+        if (modelMs <= DOSE_REWRITE_FIRST_CALL_AT_MOST_MS)
+          try {
+            const second = await openai.responses.create(
+              {
+                ...modelCall,
+                input: [...modelInput, { role: "developer" as const, content: doseRewriteNote(rule, firstDoseGuard.sentence) }]
+              },
+              { signal: AbortSignal.any([deadline.signal, AbortSignal.timeout(DOSE_REWRITE_TIMEOUT_MS)]) }
+            );
+            rewriteUsage = readUsage(second);
+            const whole = wholeAnswer(
+              second.output_text ?? "",
+              second.status === "incomplete" ? (second.incomplete_details?.reason ?? "unknown") : null
+            ).text;
+            const read = withoutDoseTalk(whole, outcomeForDoseGuard(turnSearch));
+            outcome = !read.answer.trim() ? "failed" : read.result.ok ? "rewritten" : "stopped";
+            if (outcome === "rewritten") {
+              modelText = read.answer;
+              doseTalkLeftOut = read.leftOut;
+              doseGuard = read.result;
+            }
+          } catch {
+            outcome = "failed";
+          }
+        doseRewrite = { rule, outcome };
+        // the fact and its end, never a sentence
+        request.log.info(
+          { doseRewrite: { rule, outcome, ms: Date.now() - rewriteStartedAt } },
+          "a stopped answer: one rewrite"
+        );
+      }
       if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
       const doseUnreviewed = doseGuard.ok && doseGuard.doseStatements > 0 ? unreviewedDoses(productSearch) : [];
       if (doseUnreviewed.length > 0) request.log.info({ doseUnreviewed }, "the answer tells a dose that no colleague has reviewed yet");
@@ -1362,7 +1419,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         role: "assistant",
         content: answerText,
         model: chosen.model,
-        usage: readUsage(response),
+        usage: addUsage(readUsage(response), rewriteUsage),
         instructionsVersion: answerInstructionsVersion,
         glossaryVersion: glossaryNow.version,
         ...(offerColleague && contactFlow
@@ -1395,6 +1452,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
         doseGuard: doseGuard.ok ? null : doseGuard.reason,
         /** Which reading of the guard found it (t-20261116-adagolasi-or-szukites): the question-set run reports it. */
         doseGuardRule: doseGuard.ok ? null : doseGuard.rule,
+        /** A stopped first answer: which rule, and what became of the one rewrite (`dose-rewrite.ts`); null when nothing was stopped. */
+        doseRewrite,
         /**
          * The sentence that set the guard off, ONLY to the question-set runner's own client key AND only where the
          * instance allows it (see question-set-client.ts; acrobot 53798, 53803; barracuda #103). The runs narrowed the
@@ -1403,14 +1462,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
          */
         ...(namesDoseSentenceTo(debugKey) && doseTalkLeftOut > 0 ? { doseTalkLeftOut } : {}),
         ...(namesDoseSentenceTo(debugKey) && doseUnreviewed.length > 0 ? { doseUnreviewed } : {}),
-        ...(namesDoseSentenceTo(debugKey) && !doseGuard.ok ? { doseGuardSentence: doseGuard.sentence } : {}),
+        ...(namesDoseSentenceTo(debugKey) && !firstDoseGuard.ok ? { doseGuardSentence: firstDoseGuard.sentence } : {}),
         /**
          * THE ANSWER BEFORE A GUARD REPLACED IT: its size (two numbers, task t-20261117-csere-elotti-meret; acrobot 55186) and, since acrobot 58812,
          * its full text, so a false replacement can be measured on the whole answer (the size alone could not say WHICH sentence set the guard
          * off, and the guard stops at the first). Only to the question-set runner (the same gate as the sentence above: its own client key AND the
          * instance switch, so the text goes where the refused sentence already goes), only in this response, not in the log and not in the stored row.
          */
-        ...(namesDoseSentenceTo(debugKey) && (!doseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
+        ...(namesDoseSentenceTo(debugKey) && (!firstDoseGuard.ok || (linkRule === "enforce" && linkGuard && !linkGuard.ok))
           ? { replacedOriginalSize: answerSize(response.output_text), replacedOriginal: response.output_text }
           : {}),
         /**
