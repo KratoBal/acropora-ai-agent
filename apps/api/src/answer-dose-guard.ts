@@ -557,8 +557,11 @@ const NOT_BESIDE = /^[a-z]*\s+(?:mellett|melle|mogott|moge|alatt|ala|folott|fole
 /** What may not stand between "egy" and that noun: whom or how much it is given ("egy átlagos medencének, ez a koralltáp", "egy etetésnyi koralltáp"). */
 const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+(?:valo|szant|keszult|fejlesztett|szolgalo)\b))\b/;
 const HOW_MUCH =
-  /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|(?<!-)(?:utan|elott)|(?<!teszt[a-z]{0,6} )kozben|ennyi megy|ejjel\w*|ejszaka\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|[a-z]+[aeo][ls]kor|minden (?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
-const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b/;
+  /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|(?<!-)(?:utan|elott)|(?<!teszt[a-z]{0,6} )kozben|ennyi megy|ejjel\w*|ejszaka\w*|ejfel\w*|hajnal\w*|virrad\w*|alkony\w*|naplement\w*|napkelt\w*|hetveg\w*|lampa(?:olt|gyujt|kapcsol)\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|[a-z]+[aeo][ls]kor|minden (?:[a-z]+ )?(?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
+const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b|\b(?:korall|polip|allat|hal|akvarium|medence|viz)[a-z]* (?:fole|koze|moge|ala|ele)\b/;
+/** How else something is given, only told to do ("Locsolj ... a korallok fölé, ára 8 700 Ft" went out: barracuda on #188). `DOSING_VERB` keeps out what the water change says too. */
+const OTHER_GIVING =
+  /\b(?:locsol(?:j|d|ni)|permetez(?:z|d|ni)|spriccel(?:j|d|ni)|fecskendez(?:z|d|ni)|pipettaz(?:z|d|ni)|fuj(?:j|d|ni)|fuv(?:ass|asd)|szor(?:j|d|ni)|hint(?:s|sd|eni)|csorgas(?:s|d)|csorgatni|csurgas(?:s|d)|locsints|locsins|ontoz(?:z|d|ni)|nyom(?:j|d|ni)|juttas(?:s|d)|juttatni|rak(?:j|d|ni)|tenn[ie]|kever(?:j|d|ni)|old(?:j|d|ani)|oszlas(?:s|d)|oszlatni|etes(?:s|d)|etetni|vigyel|vidd|kapjanak|spray|squirt|sprinkle|target feed)(?:on|en|al|el|uk|anak|enek)?\b/;
 const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\s+(?:\d+(?:[.,]\d+)?\s*(?:ml|k?g)-[aeo]s\s+)?((?:(?!\b(?:ami(?:t|vel|nek|re)?|amely\w*|ez)\b)[^\d;:.])*)/;
 const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
 const DOSE_HEADING = /^[^,;+]*\u00a7[^,;+\d]*(?:adagolas\w*|adagja|:)[^,;+\d]*$/;
@@ -710,7 +713,7 @@ function withoutPackSizes(
     const heading = DOSE_HEADING.test(upTo) && !/\b(?:es|plusz|illetve|meg)\b/.test(upTo) && !timedOrPerVolume(upTo);
     return (heading || opensItsDose(upTo)) && !masked.slice(amount.index).includes("\u00a7") ? masked : sentence;
   }
-  if (DOSING_VERB.test(masked) || HOW_MUCH.test(withoutUsedFor(masked))) return sentence;
+  if (DOSING_VERB.test(masked) || OTHER_GIVING.test(masked) || HOW_MUCH.test(withoutUsedFor(masked))) return sentence;
   const withoutTanks = masked.replace(TANK_OR_FLOW, " ");
   if (saysWhatItIs(masked) && !(INTO.test(masked) && withoutTanks !== masked))
     return timedOrPerVolume(withoutTanks) ? sentence : withoutTanks;

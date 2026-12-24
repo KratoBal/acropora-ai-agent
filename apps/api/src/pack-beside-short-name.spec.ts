@@ -35,6 +35,16 @@ describe("a pack size beside the short part of a name", () => {
       assert.ok(passes(`Ezt ajánlom:\n\n- **${told} – 8 700 Ft:** jó választás.`, found(name)), told);
   });
 
+  it("and a sentence of the sale goes out", () => {
+    for (const answer of [
+      "A Fauna Marin Min S 100 ml ára 8 700 Ft, és rendelhető.",
+      "A Fauna Marin Min S 100 ml mellé az Aquaforest AF Amino Mix 10 ml ára 3 300 Ft.",
+      "A korallok közül sokan választják, a Fauna Marin Min S 100 ml ára 8 700 Ft.",
+      "A Fauna Marin Min S 100 ml ára 8 700 Ft, jelenleg nem rendelhető."
+    ])
+      assert.ok(passes(answer), answer);
+  });
+
   it("a dose of the same product is stopped as before", () => {
     for (const answer of [
       "Fauna Marin Min S: napi 100 ml.",
@@ -50,6 +60,21 @@ describe("a pack size beside the short part of a name", () => {
       "Fauna Marin Min X 100 ml – 8 700 Ft."
     ])
       assert.equal(passes(answer), false, answer);
+    // beside a price too, whatever the time or the verb is (barracuda on #188)
+    for (const dose of [
+      "§ minden hajnalban, ára 8 700 Ft.",
+      "§ minden második nap, ára 8 700 Ft.",
+      "§ lámpaoltás után, ára 8 700 Ft.",
+      "§ hétvégén, ára 8 700 Ft.",
+      "§ éjfél körül, ára 8 700 Ft.",
+      "Locsolj § a korallok fölé, ára 8 700 Ft.",
+      "§ a korallok fölé, ára 8 700 Ft.",
+      "Spriccelj § a polipok közé, ára 8 700 Ft.",
+      "Permetezz § a korallokra, ára 8 700 Ft.",
+      "Juttass § a rendszerhez, ára 8 700 Ft.",
+      "Etesd § mennyiséggel, ára 8 700 Ft."
+    ])
+      for (const name of ["Fauna Marin Min S 100 ml", "Fauna Marin Min S 100ml - koralltáp"]) assert.equal(passes(dose.replace("§", name)), false, dose);
     // a unit or a word of an ordinary sentence is no part of a name, though the name has it
     assert.equal(passes("Az aminosav és 100 ml – 8 700 Ft.", found("Vitamin aminosav és ásvány 100ml")), false);
   });

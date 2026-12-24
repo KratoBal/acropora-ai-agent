@@ -451,6 +451,18 @@ function saidByNameAndPrice(answer: string, products: readonly { name: string; g
     return best.length === 1 && best[0]!.product.gross === gross ? [best[0]!.product.name] : [];
   });
 }
+/** The cards stand as the answer tells them, not as the search ranked them: by the line that says the most of the name, and in one line by the first word the others do not have. */
+function inTheAnswersOrder<T extends { name: string }>(answer: string, found: readonly T[]): T[] {
+  const lines = answer.split("\n").map((line) => [...plain(line).matchAll(/\d+|[a-z]+/g)].map(([word]) => word));
+  const own = found.map(({ name }) => wordsAndNumbers(name));
+  const placed = found.map((product, index) => {
+    const shared = lines.map((line) => new Set(line.filter((word) => own[index]!.has(word))).size);
+    const line = shared.indexOf(Math.max(...shared));
+    const word = lines[line]!.findIndex((one) => own[index]!.has(one) && !own.some((other, at) => at !== index && other.has(one)));
+    return { product, line, word: word < 0 ? Infinity : word };
+  });
+  return placed.sort((a, b) => a.line - b.line || (a.word === b.word ? 0 : a.word - b.word)).map(({ product }) => product);
+}
 /** "UKS-140DC", "UKS-140 DC" and "Akula 140" have the same 140. */
 const wordsAndNumbers = (text: string): Set<string> => new Set(plain(text).match(/\d+|[a-z]+/g) ?? []);
 
@@ -505,5 +517,5 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
   const named = products.filter(({ name }) => asked?.includes(name));
   const only = products.length === 1 ? products.filter(({ name }) => (saysAnyOf(answer, [name]) && !saysAnotherModel(text, name)) || name === viewing) : [];
   const found = [said, named, only].find((some) => some.length > 0 && some.length <= 3) ?? [];
-  return found.map(({ name, skus }) => ({ name, skus }));
+  return inTheAnswersOrder(answer, found).map(({ name, skus }) => ({ name, skus }));
 }
