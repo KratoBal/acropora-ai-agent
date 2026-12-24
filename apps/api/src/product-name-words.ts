@@ -68,7 +68,7 @@ export function hasTellingWord(name: string): boolean {
 }
 
 /** Null when nothing is left: "ARKA - 2 x 10 ml" has only its maker before the dash. */
-function wordsButTheMakers(text: string): string[] | null {
+export function wordsButTheMakers(text: string): string[] | null {
   const words = (text.match(/\p{L}{2,}/gu) ?? []).map(fold).filter((word) => !MAKERS.has(word) && !DOSE_SENTENCE_WORDS.has(word));
   return words.length > 0 ? words : null;
 }

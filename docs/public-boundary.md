@@ -46,8 +46,10 @@ A webshop's backend is such a layer (Acropora OS card 99a83bee). Its token stand
 - It sends no customer and no `conversationId`; both are refused. So an answer cannot hold an order or
   any other personal data.
 - It has its own catalogue (`SHOP_PRODUCT_SEARCH_URLS`, `SHOP_PRODUCT_SEARCH_TOKENS`) and never the
-  service-wide one. Of a product the model gets what a customer may see: of the facts only the dosing,
-  and whether there is stock, not how many.
+  service-wide one. Of a product the model gets what a customer may see: of the facts only the dosing.
+- The price and the availability are the shop's own, what its product page says, asked of its backend
+  (`SHOP_OFFER_URLS`) with the token the shop called with. The OS's price and stock never reach the model
+  here, and a product the shop does not show is not offered. When the shop does not answer, neither is said.
 - Opening hours, address and delivery fees come with the request (`shopFacts`), from the shop's own
   settings. Nothing of them is written in the prompt.
 

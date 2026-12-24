@@ -122,6 +122,7 @@ import {
   shopConversations,
   shopEarlierQuestions,
   shopInstructions,
+  shopOfferSource,
   shopSearch
 } from "./shop-channel.js";
 import { classifyRequest, type RecentTurn } from "./request-prefilter.js";
@@ -1257,7 +1258,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
             .filter((item) => item.role === "user")
             .map((item) => item.content)
             .reverse(),
-      isShop ? shopSearch(caller, searchProducts) : searchProducts
+      isShop ? shopSearch(caller, searchProducts, shopOfferSource(caller, request.headers.authorization)) : searchProducts
     );
     const { outcome: productSearch, fromEarlierQuestion, noPack, dose: earlierDose, packOfOne } = turnSearch;
     const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack, earlierDose !== undefined, packOfOne);
@@ -1576,7 +1577,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
          */
         productContext: productContextSeen,
         /** For a shop: which of its products the answer is about, so it can show its own card. */
-        ...(shop ? { products: productsOfAnswer(turnSearch, answerText) } : {}),
+        ...(shop ? { products: productsOfAnswer(turnSearch, answerText, shop.viewing) } : {}),
         // Temporary, so that the binding is visible from the outside. See
         // customerChatFields, which also decides what an anonymous chat gets.
         ...customerChatFields(resolvedCustomer)
