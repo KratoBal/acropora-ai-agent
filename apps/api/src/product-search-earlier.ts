@@ -35,7 +35,7 @@ const QUESTION_WORDS = new Set(
   rendelheto rendelhetek rendelhetem rendelni rendeles rendelesre megrendelheto megrendelni rendelnem megrendelnem vehetek vehetem venni vennek vennem megvenni megveheto vasarolhato
   bolt boltban uzlet uzletben uzletetekben webshop webshopban weboldalon szallitas szallitasa szallitassal szallitjatok szallitani atveheto atvehetem atvetel
   darab darabja darabot darabbol darabonkent db akcio akcios akcioban kedvezmeny kedvezmenyes kedvezmennyel termek termeket termeknek termekbol
-  adagolas adagolasa adagolasat adagoljam adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznalni hasznalhatom naponta hetente`
+  adagolas adagolasa adagolasat adagoljam adagoljak adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznaljak hasznalni hasznalhatom naponta hetente`
     .split(/\s+/)
     .filter(Boolean)
 );
