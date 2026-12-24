@@ -41,7 +41,7 @@ export const LAB_LETTER_INSTRUCTIONS = [
   "- Say only what the letter says. Do not add findings, causes, diagnoses, advice, products, brands, links or doses of your own, and do not leave out a finding the laboratory calls out.",
   "- Keep the laboratory's certainty: what it calls unclear or possible stays unclear or possible.",
   "- The laboratory's recommendations stay the laboratory's: report them as what it suggests, not as tasks of yours.",
-  "- Write no number that is not in the letter.",
+  "- Write no number that is not in the letter. A number the letter writes in words stays in words.",
   '- A mark such as "[név]" stands for removed personal data: never repeat it and never guess what it was.',
   '- Write these parts, in this order, each title alone on its own line, with an empty line between the parts: "Összegzés" (the overall conclusion, at most 3 sentences), "A labor javaslata" (the laboratory\'s recommendations, at most 4 sentences), "Célzott vizsgálat", "Szélesebb szűrés", "Biológiai jelzők". Leave a part out, title included, when the letter says nothing about it.',
   "- Plain text only: no other titles, no formatting marks (no **, no #), no greeting and no signature."
@@ -52,9 +52,29 @@ export function labLetterInput(letter: string): string {
   return `<letter>\n${letter.replace(/<(\s*\/?\s*letter)/gi, "‹$1")}\n</letter>`;
 }
 
-/** The numbers of a text, written one way: "0,05" and "0.05" are the same. */
-const numbersOf = (text: string): Set<string> =>
-  new Set((text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replaceAll(",", ".")));
+/**
+ * The numbers of a text as VALUES, so that the Hungarian way of writing one is not a new number. Read the same way on both sides:
+ * - a date of digits is its three parts ("14.12.2026" may come back as "2026. december 14.");
+ * - groups of exactly three after a separator are thousands ("1,250" is 1250, never 1,25);
+ * - a comma and a point are one decimal mark, and a closing zero says nothing ("0.50" is 0,5).
+ */
+const DATE = /(?<!\d)(?:\d{1,2}\.\s?\d{1,2}\.\s?\d{4}|\d{4}\.\s?\d{1,2}\.\s?\d{1,2})(?!\d)/g;
+const GROUPED = /(?<![\d.,])[1-9]\d{0,2}([ \u00a0\u202f.,])\d{3}(?:\1\d{3})*(?!\d)/g;
+const PLAIN = /\d+(?:[.,]\d+)?/g;
+
+const value = (written: string): string => {
+  const [whole, fraction = ""] = written.split(/[.,]/);
+  const decimals = fraction.replace(/0+$/, "");
+  const integer = whole!.replace(/^0+(?=\d)/, "");
+  return decimals ? `${integer}.${decimals}` : integer;
+};
+
+function numbersOf(text: string): Set<string> {
+  const plain = text
+    .replace(DATE, (date) => ` ${date.split(/\D+/).filter(Boolean).join(" x ")} `)
+    .replace(GROUPED, (group, separator: string) => group.split(separator).join(""));
+  return new Set((plain.match(PLAIN) ?? []).map(value));
+}
 
 /** The numbers and links of the draft that the letter does not have. */
 export function addedByDraft(draft: string, letter: string): string[] {

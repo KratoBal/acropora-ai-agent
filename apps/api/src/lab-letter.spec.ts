@@ -49,6 +49,30 @@ describe("the lab letter request", () => {
       "https://shop.example"
     ]);
   });
+
+  it("accepts the Hungarian way of writing the letter's own number", () => {
+    for (const [letter, draft] of [
+      ["1,250", "1250 és 1 250"],
+      ["1250", "1 250 és 1.250"],
+      ["1626164.4", "1 626 164,4"],
+      ["1,626,164.4", "1626164,4"],
+      ["0.50 mg", "0,5 mg"],
+      ["on 14.12.2026", "2026. december 14."],
+      ["on 04.05.2026", "2026. 5. 4."]
+    ])
+      assert.deepEqual(addedByDraft(draft!, letter!), [], `${letter} -> ${draft}`);
+  });
+
+  it("still refuses another value that looks alike", () => {
+    for (const [letter, draft, added] of [
+      ["1.5 ml", "15 ml", "15"],
+      ["1,250 counts", "1,25", "1.25"],
+      ["1250", "125", "125"],
+      ["on 14.12.2026", "2026. december 15.", "15"],
+      ["three weeks", "3 hét", "3"]
+    ])
+      assert.deepEqual(addedByDraft(draft!, letter!), [added], `${letter} -> ${draft}`);
+  });
 });
 
 describe("POST /v1/lab-letter-summaries", () => {
