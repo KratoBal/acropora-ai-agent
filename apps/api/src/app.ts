@@ -114,7 +114,7 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
-import { asksADose, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
+import { mayAskADose, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
 import { searchProducts } from "./product-search.js";
 import {
   parseShopRequest,
@@ -1357,7 +1357,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         result: doseGuard
       } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
       // A shop's customer who asked for no dose keeps the answer without the sentence that told one.
-      const mayDropDoses = isShop && whatItNames(message) === "product" && !asksADose(message);
+      const mayDropDoses = isShop && whatItNames(message) === "product" && !mayAskADose(message);
       const dropDoses = (text: string, keepsProducts: boolean): boolean => {
         const kept = mayDropDoses ? withoutDoseSentences(text, outcomeForDoseGuard(turnSearch), keepsProducts) : null;
         if (kept === null) return false;
@@ -1411,7 +1411,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           "a stopped answer: one rewrite"
         );
       }
-      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
+      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence with a dose, or about one, was left out");
       const doseUnreviewed = doseGuard.ok && doseGuard.doseStatements > 0 ? unreviewedDoses(productSearch) : [];
       if (doseUnreviewed.length > 0) request.log.info({ doseUnreviewed }, "the answer tells a dose that no colleague has reviewed yet");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`

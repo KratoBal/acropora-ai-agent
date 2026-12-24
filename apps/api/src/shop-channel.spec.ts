@@ -303,7 +303,11 @@ describe("the shop's own price and availability", () => {
       for (const [text, message] of [
         [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, "Mennyi az AF Amino Mix adagja?"],
         [`${GOOD} Naponta legfeljebb 1 cseppet adj 100 literhez.`, QUESTION],
-        [`${GOOD} A garnéláknak ártalmas, naponta 1 csepp 100 literre.`, QUESTION],
+        ...["karanténakváriumban", "korallok nélküli akváriumban", "garnéláktól mentes vízben", "kivéve ha garnélád van", "a garnéláknál kerülendő", "a rákok belehalnak", "toxikus a csigákra", "különben pusztulást okoz", "a túl sok algásodást okoz"].map(
+          (condition) => [`${GOOD} Naponta 1 csepp 100 literre, ${condition}.`, QUESTION] as const
+        ),
+        ...["Egy kupak is elég.", "Nálad ez kettő lenne.", "Három cseppnél már sok.", "Kezdd a felével.", "Két hét után duplázd meg.", "Este ugyanennyi."].map((rest) => [`${GOOD} Naponta 1 csepp 100 literre. ${rest}`, QUESTION] as const),
+        ...["AF Amino Mix dózis?", "Mennyi cseppet tegyek az AF Amino Mixből?", "Az AF Amino Mixből mennyit kell naponta?", "Hogyan használjam az AF Amino Mixet?"].map((asks) => [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, asks] as const),
         ["Az AF Amino Mix-ből naponta 1 cseppet adj 100 literhez. Szívesen segítek.", QUESTION]
       ] as const) {
         const { answer, guard } = await tell([text], message);
@@ -641,6 +645,19 @@ describe("the products an answer is about", () => {
     assert.deepEqual(of(aquili, "Az Aquili Absorbs 1000ml foszfátmegkötő 1000ml ára 9 000 Ft."), [aquili[0]]);
     const breeze = ["Fauna Marin Skim Breeze - granulátum 1000 ml (870 g)", "Fauna Marin Skim Breeze - granulátum 2000 ml (1,74 kg)"];
     assert.deepEqual(of(breeze, "A Fauna Marin Skim Breeze 1,74 kg-os zsákja 20 000 Ft."), [breeze[1]]);
+    // between two names: the size right before the second is the second's (barracuda on #187)
+    const min50 = "Fauna Marin Min S 50ml - koralltáp";
+    for (const [answer, cards] of [
+      ["A Fauna Marin Min S és az 50 ml-es Aquaforest AF Amino Mix is jó.", [amino[1]]],
+      ["Az Aquaforest AF Amino Mix, illetve az 50 ml-es Fauna Marin Min S.", [min50]],
+      ["Az Aquaforest AF Amino Mix 50 ml-es és a Fauna Marin Min S is jó.", [amino[1]]],
+      ["Az Aquaforest AF Amino Mix 50 ml, Fauna Marin Min S 100 ml.", [amino[1], mins[0]]],
+      ["Az Aquaforest AF Amino Mix 50 ml-es, Fauna Marin Min S 100 ml-es.", [amino[1], mins[0]]],
+      ["A 100 ml-es Fauna Marin Min S 8 700 Ft, az 50 ml-es Aquaforest AF Amino Mix 8 500 Ft.", [amino[1], mins[0]]]
+    ] as const)
+      assert.deepEqual(of([...amino, min50, mins[0]!], answer), cards, answer);
+    const rx = ["Blue Life Flatworm Rx 30ml - laposféreg elleni szer", "Blue Life - Coral Curry koralltáp 8g", "Blue life - Aiptasia Rx 15ml - üvegrózsa elleni szer"];
+    assert.deepEqual(of(rx, "Laposféreg ellen a **Blue Life Flatworm Rx** való, a 30 ml-es 9 000 Ft."), [rx[0]]);
     // no size, or one we did not find: no card
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix jó választás."), []);
     assert.deepEqual(of(all, "Az Aquaforest AF Amino Mix 250 ml-es kiszerelése nincs a boltban."), []);

@@ -351,7 +351,7 @@ export function shopInstructions({ facts, viewing, viewingOffers }: ShopRequest)
 const plain = (text: string): string =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/(\d) (?=(?:kg|gr?|ml|l|cm|mm|m|w)\b)/g, "$1").trim();
 /** The makers whose names are other words too, so `wordsButTheMakers` keeps them: every first part of the 1981 names that stands before several products (2026-12-24). Acropora is our own. */
-const ONLY_A_MAKER = new Set(["acropora", "ai", "blue life usa", "polyp lab", "polyplab", "two little fishes"]);
+const ONLY_A_MAKER = new Set(["acropora", "ai", "blue life", "blue life usa", "polyp lab", "polyplab", "two little fishes"]);
 /**
  * "Fauna Marin AMIN 1000ml - aminosav, koralltáp" is told without its description. BUT A MAKER ALONE IS NO NAME: "Fauna Marin - Bacto Reef Balls - baktériumkultúra 250ml" was
  * cut to "Fauna Marin", so its card stood under the price of the AMIN (murena, 2026-12-24). So the parts are taken until one says the product.
@@ -369,10 +369,11 @@ const shortName = (name: string): string => plain(shortPart(name));
 /**
  * THE PACKS AN ANSWER TELLS BY THEIR SIZES: "Az **Aquaforest AF Amino Mix** ... A 10 ml-es kiszerelés 3 300 Ft, az 50 ml-es 8 500 Ft" says neither "AF Amino Mix 10ml" nor
  * "50ml", and a recommendation had no card (murena's step 9; measured on the test shop, 2026-12-24). So: the name without its size is said, and this size stands after it, before
- * another found product is named; or before it in the same sentence, with no other product between ("A 22 kg-os Aquaforest Reef Salt").
+ * another found product is named; or before it in the same sentence, with no other product between ("A 22 kg-os, vödrös Aquaforest Reef Salt"). Between two names the size right before
+ * the second one is the second's: "a Min S és az 50 ml-es AF Amino Mix" (barracuda on #187).
  */
 function saidByTheirSize(answer: string, names: readonly string[]): string[] {
-  const text = ` ${answer.split(/[.!?;:](?=[\s*])|\n/).map(withDecimals).join(" | ")} `;
+  const text = ` ${answer.split(/[.!?;:](?=[\s*])|\n/).map((part) => part.replace(/,(?!\d)/g, " , ").split(" , ").map(withDecimals).join(" , ")).join(" | ")} `;
   const lines = names.map((name) => plain(lineName(shortPart(name))));
   const starts = [...new Set(lines)].flatMap((line) => (line ? [...text.matchAll(new RegExp(` ${line.replace(/\+/g, "\\+")}(?= )`, "g"))].map(({ index }) => ({ line, index })) : []));
   // the longer name is the one said where two begin at the same place
@@ -389,13 +390,16 @@ function saidByTheirSize(answer: string, names: readonly string[]): string[] {
       const next = mentions.slice(at + 1).find((other) => other.line !== line);
       const sentence = text.lastIndexOf("|", from) + 1;
       const isFirst = !mentions.slice(0, at).some((other) => other.index >= sentence);
-      const told = amountsIn(text.slice(isFirst ? sentence : from, next?.index));
+      const lead = isFirst ? text.slice(sentence, from) : (OF_THE_NEXT.exec(text.slice(0, from))?.[0] ?? "");
+      const told = amountsIn(lead + text.slice(from, next?.index).replace(next ? OF_THE_NEXT : "", ""));
       return own.some((size) => told.includes(size));
     });
   });
 }
+/** "az 50 ml-es" with the next name right after it; the ending has a word of its own, or it would read like "és". */
+const OF_THE_NEXT = / \d+(?:d\d+)?(?:kg|gr?|ml|l) sizeending$/;
 /** Plain, with "7,5 kg" as one word: "7d5kg". */
-const withDecimals = (text: string): string => plain(text.replace(/(\d)[.,](\d+)(?=\s*(?:kg|gr?|ml|l)(?![\p{L}\d]))/giu, "$1d$2"));
+const withDecimals = (text: string): string => plain(text.replace(/(\d\s*(?:kg|gr?|ml|l))-[eoa]?s(?!\p{L})/giu, "$1 sizeending").replace(/(\d)[.,](\d+)(?=\s*(?:kg|gr?|ml|l)(?![\p{L}\d]))/giu, "$1d$2"));
 const amountsIn = (text: string): string[] => text.match(/(?<![a-z0-9])\d+(?:d\d+)?(?:kg|gr?|ml|l)(?![a-z0-9])/g) ?? [];
 
 /** "Radion XR30" in an answer is not the "Radion XR15" that was found: the same letters with another number. */

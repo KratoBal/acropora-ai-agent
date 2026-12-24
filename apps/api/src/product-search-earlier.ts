@@ -161,8 +161,12 @@ export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withou
 
 /** The question speaks of dosing: by a word of it, or by the water it asks an amount for ("300 literre mennyi kell?"). */
 const ASKS_A_DOSE = /(?<![a-z])(?:adag[a-z]*|mennyi[a-z]* (?:adj|tegy|onts|cseppents|hasznalj)[a-z]*|hany (?:ml|csepp[a-z]*)|(?:milyen gyakran|hanyszor|naponta|hetente|naponkent|hetenkent) (?:adj|tegy|onts|cseppents|hasznalj|kell)[a-z]*)(?![a-z])/;
-export const asksADose = (question: string): boolean =>
+const asksADose = (question: string): boolean =>
   ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
+
+/** Wider, for what may be left out of an answer in silence: "AF Amino Mix dózis?", "Mennyi cseppet tegyek ...", "mennyit kell naponta?", "Hogyan használjam?" ask it too (barracuda on #187). */
+export const mayAskADose = (question: string): boolean =>
+  asksADose(question) || /(?<![a-z])(?:dozis|adagol|csepp|naponta|hetente|hogyan|mennyit(?![a-z])|mennyi (?:kell|csepp|ml))/.test(fold(question));
 
 const isWholeList = (result: unknown): boolean => {
   const { hits, totalMatched } = (result ?? {}) as { hits?: unknown; totalMatched?: unknown };
