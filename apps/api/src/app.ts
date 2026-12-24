@@ -132,7 +132,7 @@ import {
 import { safeErrorSummary } from "./redact.js";
 import { wholeAnswer } from "./answer-length.js";
 import { CHAT_REASONING_EFFORT_ENV, chatModel, reasoningOf, tokenDetails } from "./chat-model.js";
-import { DOSE_GUARD_FALLBACK, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
+import { DOSE_GUARD_FALLBACK, DOSE_WHICH_PRODUCT, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
 import {
   LINK_GUARD_FALLBACK,
   LINK_RULE_INSTRUCTIONS,
@@ -1298,7 +1298,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
               sources: linkSources.sources
             });
       const modelAnswer = !doseGuard.ok
-        ? DOSE_GUARD_FALLBACK
+        ? doseGuard.rule === "no-product-named"
+          ? DOSE_WHICH_PRODUCT
+          : DOSE_GUARD_FALLBACK
         : linkRule === "enforce" && linkGuard && !linkGuard.ok
           ? LINK_GUARD_FALLBACK
           : modelText;

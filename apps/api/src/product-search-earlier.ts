@@ -1,3 +1,4 @@
+import { hasTellingWord, saysAnyOf } from "./product-name-words.js";
 import { classifyProductContext } from "./product-context.js";
 import { isPackOf, isSameProduct, lineName, lineOf, sizesOf, withoutSizes } from "./product-pack.js";
 import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
@@ -151,8 +152,9 @@ const hitNames = (outcome: ProductSearchOutcome): string[] => {
  * adagoljam a kalkwassert?" after the AMIN), so then the guard gets the products without their facts and every dose is refused. The names stay: they tell it
  * that the "50 ml" of a price sentence is the pack's size. THE ONE EXCEPTION is `dose`, and then it gets that one fact and no other, with the names it is for: a sentence that says it may not name anybody else.
  */
-export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withoutDoses }: TurnSearch): ProductSearchOutcome {
-  if (!outcome.ok || !(fromEarlierQuestion || withoutDoses)) return outcome;
+export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withoutDoses, asked }: TurnSearch): ProductSearchOutcome {
+  if (!outcome.ok) return outcome;
+  if (!(fromEarlierQuestion || withoutDoses)) return asked ? { ok: true, result: { ...(outcome.result as object), askedFor: asked } } : outcome;
   const names = hitNames(outcome).map((name) => ({ name }));
   return { ok: true, result: { hits: dose === undefined ? names : [...names, { onlyFor: dose.names, knowledge: [{ field: "dosing", value: dose.value }] }] } };
 }
@@ -224,6 +226,8 @@ export interface TurnSearch {
   dose?: { value: string; names: string[] };
   /** A follow-up whose own hits share only a part of its words ("És SPS korallokhoz mennyi kell?" finds a coral food after the AMIN): their doses are not its answer. */
   withoutDoses?: true;
+  /** The one product the customer named, by the packs found: its dose may be told without repeating the name. A kind of product ("aminosav") or a maker names none. */
+  asked?: string[];
   /** The earlier question fits several products, and only this one has the asked pack: the answer has to say which it is. */
   packOfOne?: true;
 }
@@ -238,6 +242,11 @@ const onlyHits = (outcome: ProductSearchOutcome, keep: (name: string) => boolean
   if (!outcome.ok) return outcome;
   const { hits } = outcome.result as { hits?: unknown };
   return { ok: true, result: { ...(outcome.result as object), hits: Array.isArray(hits) ? hits.filter((hit) => keep(String((hit as { name?: unknown })?.name ?? ""))) : [] } };
+};
+
+const askedIn = (question: string, outcome: ProductSearchOutcome): Pick<TurnSearch, "asked"> => {
+  const names = productMeant(question, hitNames(outcome));
+  return names?.some((name) => (hasTellingWord(name) ? saysAnyOf(question, [name]) : saysWholeName(question, name))) ? { asked: names } : {};
 };
 
 /** Nothing was named before it: a greeting does not make the first question a follow-up ("Szia!", then "Van homok?"; barracuda on #167). */
@@ -256,7 +265,7 @@ export async function searchProductsForTurn(
   if (own !== "empty" && own !== "hits") return { outcome, fromEarlierQuestion: false };
   // with nothing asked before it, "SPS korallokhoz mennyi kell?" can only be about what it finds itself
   if (own === "hits" && (asks === "product" || (isFirst(earlier) && isForCorals(fold(message))))) {
-    const found: TurnSearch = { outcome, fromEarlierQuestion: false };
+    const found: TurnSearch = { outcome, fromEarlierQuestion: false, ...askedIn(message, outcome) };
     if (isFirst(earlier) || hitNames(outcome).some((name) => asksOnlyAbout(message, [name]))) return found;
     if (isNamedIn(message, hitNames(outcome))) return { ...found, withoutDoses: true };
   }
@@ -284,7 +293,7 @@ export async function searchProductsForTurn(
     if (packs === null) return { ...nothing, noPack: "unclear" };
     const { outcome: pack, oneOf } = packs;
     if (classifyProductContext(pack) === "empty") return { ...nothing, noPack: "missing" };
-    return { outcome: pack, fromEarlierQuestion: asks !== "pack" && pack.ok, ...(oneOf ? { withoutDoses: true, packOfOne: true } : {}) };
+    return { outcome: pack, fromEarlierQuestion: asks !== "pack" && pack.ok, ...(oneOf ? { withoutDoses: true, packOfOne: true } : askedIn(question, pack)) };
   }
   return nothing;
 }

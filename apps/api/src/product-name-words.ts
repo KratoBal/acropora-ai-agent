@@ -59,6 +59,12 @@ export function namesProduct(sentence: string, name: string): boolean {
   });
 }
 
+/** Has the name a word that tells which product it is? "Vitalis SPS Coral food" has its maker and everyday words only. */
+export function hasTellingWord(name: string): boolean {
+  const { telling, capitals } = tellingWords(name);
+  return telling.length + capitals.length > 0;
+}
+
 /** Null when nothing is left: "ARKA - 2 x 10 ml" has only its maker before the dash. */
 function wordsButTheMakers(text: string): string[] | null {
   const words = (text.match(/\p{L}{2,}/gu) ?? []).map(fold).filter((word) => !MAKERS.has(word) && !DOSE_SENTENCE_WORDS.has(word));
@@ -82,11 +88,11 @@ export function saysAnyOf(sentence: string, names: readonly string[]): boolean {
 /** What may stand with a capital, or beside a dose, without being another product's name. */
 const DOSE_SENTENCE_WORDS = new Set(
   `a az ez ezt ezek ennek ebbol ebben igen tehat igy itt akkor ha es de
-  adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
+  adag adagja adagolas adagolasa adagolasat adagolasra adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
   napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
   kell mennyiseg mennyisege gyakorisag gyakorisaga belole altalaban
   javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott cimke cimkeje cimken cimkejen szereplo
-  gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
+  gyarto gyartoi gyartoja oldala dokumentuma ajanlas ajanlasa ajanlott javasolt javaslat javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
   liter literre literhez literenkent ml csepp viz vizhez akvariumvizre akvariumvizhez akvariumvizenkent akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
   sps lps koralltap aminosav`
     .split(/\s+/)
@@ -104,7 +110,7 @@ const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyi
  */
 export function hasNoSubjectOfItsOwn(sentence: string, names: readonly string[]): boolean {
   const makers = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold).filter((word) => MAKERS.has(word));
-  return (fold(sentence).match(/[a-z]+/g) ?? []).every((word) => (DOSE_SENTENCE_WORDS.has(word) && !MAY_BE_ANOTHER.has(word)) || makers.includes(word) || word === "l");
+  return (fold(sentence).match(/[a-z]+/g) ?? []).every((word) => (DOSE_SENTENCE_WORDS.has(word) && !MAY_BE_ANOTHER.has(word)) || makers.includes(word) || word === "l" || word === "t");
 }
 
 /**

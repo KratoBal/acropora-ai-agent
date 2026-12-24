@@ -19,9 +19,12 @@ import type { ProductSearchOutcome } from "./product-search.js";
 const withDose = (value: string): ProductSearchOutcome => ({
   ok: true,
   result: {
+    // the customer named it (`outcomeForDoseGuard`)
+    askedFor: ["Teszt Csepp"],
     hits: [
       {
         productId: "p1",
+        name: "Teszt Csepp",
         knowledge: [
           { field: "dosing", value, unit: null, source: "MANUFACTURER_PAGE", confirmed: true },
           { field: "dosingMode", value: "FIXED", unit: null, source: "MANUFACTURER_PAGE", confirmed: true }
@@ -39,7 +42,7 @@ describe("a válasz adagjai a katalógushoz mérve", () => {
       { ok: true, doseStatements: 1 }
     );
     assert.equal(
-      guardAnswerDoses("Dose 0,5 ml per 100 l weekly.", withDose("0.5 ml/100 L/week")).ok,
+      guardAnswerDoses("Teszt Csepp: dose 0,5 ml per 100 l weekly.", withDose("0.5 ml/100 L/week")).ok,
       true
     );
   });
@@ -942,7 +945,7 @@ describe("a termék nevében álló kiszerelés nem adag", () => {
   answer again, OR if anything is let out for it: the sentences beside them are doses, or talk of one that nobody checked.
 */
 describe("a hét téves megállítás, és ami mellettük áll", () => {
-  const hit = (name: string, dose?: string): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name, ...(dose ? { knowledge: [{ field: "dosing", value: dose }] } : {}) }] } });
+  const hit = (name: string, dose?: string): ProductSearchOutcome => ({ ok: true, result: { askedFor: [name], hits: [{ name, ...(dose ? { knowledge: [{ field: "dosing", value: dose }] } : {}) }] } });
   const energy = hit("(Aquaforest Energy 50ml - KÖZELI LEJÁRATÚ TERMÉK (2022.10)");
   const component = hit("Aquaforest - Component 1+2+3+ 3x5000ml");
   const amin = hit("Fauna Marin AMIN 1000ml - aminosav, koralltáp", "0.5 ml/100 L/day");
@@ -1176,4 +1179,29 @@ describe("a pack's size, a portion of food and a glass tank are no dose", () => 
       assert.equal(guardAnswerDoses(text, hits).ok, false, text);
   });
   it("speaks to the customer as the shop does", () => assert.doesNotMatch(DOSE_GUARD_FALLBACK, /nézze|kérdezze|Kérjük/));
+});
+
+/*
+  A DOSE BELONGS TO A NAMED PRODUCT (acrobot 80673; barracuda on acropora-os #3703). "Mennyi aminosavat adjak naponta?" finds the AMIN beside nine others, and "Naponta 0,5 ml 100 liter
+  vízhez." went out, also as the Energy's. RED IF a dose leaves without its product's name when the customer named none, or as another product's; or if the right one stops.
+*/
+describe("a dose of a found product nobody named", () => {
+  const amin = "Fauna Marin AMIN 1000ml - aminosav, koralltáp", energy = "Aquaforest Energy 50ml";
+  const hits = [{ name: energy }, { name: amin, knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }];
+  const outcome = (askedFor?: string[]): ProductSearchOutcome => ({ ok: true, result: { hits, ...(askedFor ? { askedFor } : {}) } });
+  const NAMELESS = ["Naponta 0,5 ml 100 liter vízhez.", "A termék adagja naponta 0,5 ml 100 liter vízhez.", "A gyártó oldala szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó."];
+  const NAMED = ["A Fauna Marin AMIN adagja naponta 0,5 ml 100 liter vízhez.", "Az AMIN jó választás. Naponta 0,5 ml 100 liter vízhez."];
+  const ANOTHERS = ["Az Aquaforest Energy adagja naponta 0,5 ml 100 liter vízhez.", "Az Energy koralltáp. Naponta 0,5 ml 100 liter vízhez.", "Aminosavból naponta 0,5 ml kell 100 liter vízhez.", "Az Aquaforest Component adagja naponta 0,5 ml 100 literre."];
+  const rule = (text: string, found: ProductSearchOutcome) => { const result = guardAnswerDoses(text, found); return result.ok ? "out" : result.rule; };
+  it("needs the name in the answer when the question has none", () => {
+    for (const text of NAMELESS) assert.equal(rule(text, outcome()), "no-product-named", text);
+    for (const text of NAMED) assert.equal(rule(text, outcome()), "out", text);
+  });
+  it("may stand without it when the customer named that product, and not when they named another", () => {
+    for (const text of [...NAMELESS, ...NAMED]) assert.equal(rule(text, outcome([amin])), "out", text);
+    for (const text of NAMELESS) assert.equal(rule(text, outcome([energy])), "no-product-named", text);
+  });
+  it("is never another product's", () => {
+    for (const asked of [undefined, [amin], [energy]]) for (const text of ANOTHERS) assert.notEqual(rule(text, outcome(asked)), "out", text);
+  });
 });
