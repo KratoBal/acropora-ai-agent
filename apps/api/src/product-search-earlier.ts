@@ -166,7 +166,7 @@ const asksADose = (question: string): boolean =>
 
 /** Wider, for what may be left out of an answer in silence: "AF Amino Mix dózis?", "Mennyi cseppet tegyek ...", "mennyit kell naponta?", "Hogyan használjam?" ask it too (barracuda on #187). */
 export const mayAskADose = (question: string): boolean =>
-  asksADose(question) || /(?<![a-z])(?:dozis|adagol|csepp|naponta|hetente|hogyan|mennyit(?![a-z])|mennyi (?:kell|csepp|ml))/.test(fold(question));
+  asksADose(question) || /(?<![a-z])(?:dozis|adagol|csepp|naponta|hetente|hogyan|hogy (?:kell|hasznal|adj)|dos(?:e|age|ing)|how (?:much|many|to|do)|mennyit(?![a-z])|mennyi (?:kell|csepp|ml))/.test(fold(question));
 
 const isWholeList = (result: unknown): boolean => {
   const { hits, totalMatched } = (result ?? {}) as { hits?: unknown; totalMatched?: unknown };

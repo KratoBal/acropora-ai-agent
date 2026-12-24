@@ -919,9 +919,13 @@ function tellsOnlyADose(sentence: string, names: readonly string[]): boolean {
   const own = new Set(names.filter((name) => saysAnyOf(sentence, [name])).flatMap((name) => fold(name).match(/[a-z0-9]+/g) ?? []));
   return (fold(sentence).match(/[a-z0-9]+/g) ?? []).every((word) => DOSE_ONLY.test(word) || own.has(word));
 }
+const NUMBER_IN_WORDS = "(?:egy|ket|ketto|harom|harm|negy|ot|hat|het|nyolc|kilenc|tiz|tizen\\w+|husz|fel|masfel)";
+/** "Egy ml is elég.", "Egy pumpálás bőven elég.", "Kettőnél többet ne adj.", "Hármat is bír." (barracuda on #187, second round). */
+const AMOUNT_IN_WORDS = new RegExp(`\\b${NUMBER_IN_WORDS}(?:\\s+(?:ml|milliliter\\w*|gramm\\w*|pumpa\\w*|nyomas\\w*|kanal\\w*)|n[ae]l|t|[aeo]t)\\b`);
 /** An amount in words, or a word that points at one: "Egy kupak is elég.", "Kezdd a felével.", "Nálad ez kettő lenne." The guard lets them stand alone, and they lived beside the dose that is gone. */
 const POINTS_AT_A_DOSE =
   /\b(?:csepp\w*|kupak\w*|fele(?:t|vel|re)?|fel adag\w*|harmad\w*|negyed\w*|dupla\w*|duplaz\w*|ketszer\w*|haromszor\w*|ugyanenny\w*|ugyanann\w*|ennel|ennyi\w*|annyi\w*|ez(?=\s+(?:egy|ket|har|neg|ot|hat|het|nyolc|kilenc|tiz)\w*)|reggel|este|naponta|hetente|napi|heti)\b/;
+const pointsAtADose = (text: string): boolean => POINTS_AT_A_DOSE.test(fold(text)) || AMOUNT_IN_WORDS.test(fold(text));
 /** "**Adagolás:**" over nothing. */
 const EMPTY_DOSE_HEADING = /^[ \t]*(?:[-*][ \t]+)?[*_]{0,2}[^\n.!?:]{0,30}adagol[^\n.!?:]{0,20}:[*_]{0,2}[ \t]*(?:\n(?=\s*\n|\s*$)|$)/gimu;
 
@@ -947,7 +951,7 @@ export function withoutDoseSentences(answer: string, outcome: ProductSearchOutco
     const result = guardAnswerDoses(text, outcome);
     if (!result.ok) continue;
     const after = spokenOf(text).length;
-    return result.doseStatements === 0 && !POINTS_AT_A_DOSE.test(fold(text)) && after > 0 && (!keepsProducts || after === before) ? { answer: text, leftOut } : null;
+    return result.doseStatements === 0 && !pointsAtADose(text) && after > 0 && (!keepsProducts || after === before) ? { answer: text, leftOut } : null;
   }
   return null;
 }

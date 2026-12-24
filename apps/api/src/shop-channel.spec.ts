@@ -333,8 +333,8 @@ describe("the shop's own price and availability", () => {
         ...["karanténakváriumban", "korallok nélküli akváriumban", "garnéláktól mentes vízben", "kivéve ha garnélád van", "a garnéláknál kerülendő", "a rákok belehalnak", "toxikus a csigákra", "különben pusztulást okoz", "a túl sok algásodást okoz"].map(
           (condition) => [`${GOOD} Naponta 1 csepp 100 literre, ${condition}.`, QUESTION] as const
         ),
-        ...["Egy kupak is elég.", "Nálad ez kettő lenne.", "Három cseppnél már sok.", "Kezdd a felével.", "Két hét után duplázd meg.", "Este ugyanennyi."].map((rest) => [`${GOOD} Naponta 1 csepp 100 literre. ${rest}`, QUESTION] as const),
-        ...["AF Amino Mix dózis?", "Mennyi cseppet tegyek az AF Amino Mixből?", "Az AF Amino Mixből mennyit kell naponta?", "Hogyan használjam az AF Amino Mixet?"].map((asks) => [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, asks] as const),
+        ...["Egy kupak is elég.", "Nálad ez kettő lenne.", "Három cseppnél már sok.", "Kezdd a felével.", "Két hét után duplázd meg.", "Este ugyanennyi.", "Egy ml is elég.", "Fél ml elég.", "Egy pumpálás bőven elég.", "Kettőnél több sok.", "Hármat is bír."].map((rest) => [`${GOOD} Naponta 1 csepp 100 literre. ${rest}`, QUESTION] as const),
+        ...["AF Amino Mix dózis?", "Mennyi cseppet tegyek az AF Amino Mixből?", "Az AF Amino Mixből mennyit kell naponta?", "Hogyan használjam az AF Amino Mixet?", "Hogy kell használni az AF Amino Mixet?", "AF Amino Mix dosage?", "How much AF Amino Mix do I need?"].map((asks) => [`${GOOD} Naponta 1 cseppet adj 100 literhez.`, asks] as const),
         ["Az AF Amino Mix-ből naponta 1 cseppet adj 100 literhez. Szívesen segítek.", QUESTION]
       ] as const) {
         const { answer, guard } = await tell([text], message);
