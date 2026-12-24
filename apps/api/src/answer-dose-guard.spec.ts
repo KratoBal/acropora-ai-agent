@@ -1035,9 +1035,39 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
     for (const text of [
       "2. Vegyél pontosan annyi vizet, amennyit az útmutató ír (pl. 5 vagy 10 ml).",
       "Vegyél annyi akváriumvizet, amennyit a használati utasítás előír (5 ml).",
-      "Mérj ki 5 ml vízmintát.", "Mérj ki 5 ml akváriumvíz mintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül.", "Add 5 drops to the sample."
+      "Mérj ki 5 ml vízmintát.", "Mérj ki 5 ml akváriumvíz mintát.", "A vízmintához cseppents 5 cseppet.", "Tölts 10 ml-t a küvettába.", "A mérőfiolába 5 ml akváriumvíz kerül.", "Add 5 drops to the sample.",
+      "Adj 5 cseppet a mintához.", "A vízmintához óvatosan adj 5 cseppet.", "A mintához (5 ml) cseppentesz.", "Adj a mintához 3 csepp reagenst, majd rázd össze."
     ])
       passes(text, none);
+    // the sample compared with, and a second amount beside it (barracuda on #168, second round)
+    for (const text of [
+      ...["képest", "igazodva", "mérten", "viszonyítva", "hasonlóan", "illő mennyiségben"].flatMap((word) => [`A vízmintához ${word} adj 5 ml-t.`, `A mintához ${word} adagolj 5 cseppet.`]),
+      "Adj 5 ml-t a mintához képest.", "Compared to the sample add 5 ml.",
+      "A vízmintához cseppents 5 cseppet, majd adj 10 ml AMIN-t.", "A mintához cseppents 5 cseppet, majd adj tíz cseppet.", "Végy 5 ml vízmintát, majd adj tíz csepp AMIN-t.", "Végy 5 ml mintát, majd jöhet két kupak."
+    ])
+      stops(text, none);
+    // a product we found is what the sentence gives; a test kit's steps are about itself
+    const found = (name: string): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name }] } });
+    for (const text of ["A vízmintához cseppents 5 csepp AMIN-t.", "A küvettába tölts 5 ml AMIN-t.", "Vegyél annyi vizet, amennyit a teszt előír (5 ml), és jöhet az AMIN."])
+      stops(text, found("Fauna Marin AMIN 1000ml - aminosav, koralltáp"));
+    passes("A Salifert nitrát tesztnél a mintához adj 5 cseppet.", found("Salifert Nitrate Profi Test"));
+    passes("A vízmintához cseppents 5 cseppet.", found("Fauna Marin AMIN 1000ml - aminosav, koralltáp"));
+    for (const text of ["Az akváriumvíz mintához cseppents 5 cseppet.", "A vízmintához cseppents 5 cseppet."]) passes(text, found("Akváriumvíz kezelő, vízminta tároló"));
+    /*
+      THE NAME IS MORE THAN ITS EVERYDAY WORDS (barracuda on #169). RED IF a meter, a medicine ("szer") or a nitrate food among the hits stops the steps of a test.
+    */
+    for (const name of ["ARKA pH mérő", "Fauna Marin- Red X - alga elleni szer 500ml", "Nyos Nitrate+ 1000ml nitrátpótló", "Fauna Marin AMIN 1000ml - aminosav, koralltáp", "Aqua Medic Teszt nélküli Mérő Készülék"])
+      for (const text of [
+        "Tölts a mérőfiolába 5 vagy 10 ml akváriumvizet.", "Mérőfiolába tölts vizet (pl. 5 vagy 10 ml – mindig a használati utasítás szerint).", "A nitrát teszt fiolájába tölts 5 ml akváriumvizet.",
+        "A Fauna Marin nitrát teszt fiolájába tölts 5 ml akváriumvizet.", "A mérő küvettájába tölts 10 ml akváriumvizet."
+      ])
+        passes(text, found(name));
+    for (const [text, name] of [
+      ["A vízmintához cseppents 5 csepp AMIN-t.", "Fauna Marin AMIN 1000ml - aminosav, koralltáp"], ["A vízmintához cseppents 5 csepp Energyt.", "Aquaforest Energy 1000ml"],
+      ["A vízmintához cseppents 5 csepp vibrance-t.", "Red Sea Vibrance 500ml"]
+    ] as const)
+      stops(text, found(name));
+    for (const text of ["A mintához egyenként adj 10 cseppet.", "A mintához először adj 5 cseppet.", "A mintához ezután adj 5 cseppet.", "A mintához adagolj 5 cseppet.", "A mintához számolj 5 cseppet."]) passes(text, none);
     for (const text of [
       "Vegyél 5 ml-t, és öntsd az akváriumba.", "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), és öntsd az akváriumba.",
       "Adj annyit, amennyit az útmutató ír (pl. 5 ml).", "Vegyél annyi mészvizet, amennyit az útmutató ír (pl. 200 ml).",
@@ -1052,5 +1082,20 @@ describe("a hét téves megállítás, és ami mellettük áll", () => {
       "Vegyél annyi vizet, amennyit az útmutató ír (pl. 5 ml), naponta.", "Adagolj annyi vizet, amennyit az útmutató ír (pl. 5 ml)."
     ])
       stops(text, none);
+  });
+
+  it("a part of a pack is an amount, a whole one says how far it reaches", () => {
+    const none: ProductSearchOutcome = { ok: true, result: { hits: [] } };
+    for (const text of [
+      "Fél üveg 100 literre.", "Fél üveg 100 literre elég.", "Adj hozzá negyed flakont.", "Másfél üveget minden este.", "Fél kupakkal 100 literenként: fél kupak 100 literre.",
+      "Egy üveget 1000 literhez.", "Két flakont önts az akváriumba.", "1 üveg 500 literre.",
+      "Önts bele fél üveggel.", "Fél üvegnyit adj hozzá.", "Az üveg felét öntsd az akváriumba.", "Fél ampulla 100 literre.", "Fél dobozzal tegyél bele."
+    ])
+      stops(text, none);
+    for (const text of [
+      "Egy üveg 2000 literre elég.", "Egy flakon 10 000 literhez elegendő.", "Az üveg félig van.", "Fél üveg maradt.", "Két üveg van raktáron.", "Egy üveg ára 5 000 Ft.",
+      "Egy flakon 1000 literre való.", "Az akváriumban két üveg között szorul az alga."
+    ])
+      passes(text, none);
   });
 });

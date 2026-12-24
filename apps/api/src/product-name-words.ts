@@ -1,0 +1,85 @@
+/**
+ * WHICH WORDS OF A PRODUCT'S NAME NAME THE PRODUCT (barracuda on #169; acrobot 80427). "ARKA pH mérő", "alga elleni szer" and "Nyos Nitrate+ nitrátpótló" also carry words any
+ * sentence about measuring has, and a rule that took every word for the name stopped good answers ("Mérőfiolába ... a használati utasítás szerint").
+ *
+ * EVERYDAY WORDS, MEASURED, NOT INVENTED: of the 2125 product names (the UNAS export of 2026-11-14 and the test OS on 2026-12-24) the words written with a capital
+ * in one name and in lower case in another, or in lower case in one of the 699 stored answers; and the English names of the elements we dose. A word the name itself
+ * writes in lower case needs no list. Made again by the same count when many new names come.
+ */
+const EVERYDAY = new Set(
+  `
+  actinic adapter afrikai aiptasia ajandek akvarium alacsony algacsipesz algaevo algakaparo algalap algazo aljzattisztito alkatresz amin aminosav ammonia ammonium
+  anaerob anemona anthias aquascape aragonit aramoltato aron artemia atlatszo automata automatikus bakteriumkultura balance balling ballinghoz basic belso bite black
+  blend blue bohochal breeding brine bubble calcium chloride choati chromis clarkii clean complex cone connect controller csavar csipeszhal csofereg cyano diffuzor
+  digitalis dino doser dosing down dupla edesvizi elado elektroda elements eloszuro eteto etvagyfokozo feed feeding feher fekete feketesavos fenycso filter fine fish
+  fishes fitoplankton flake flakes float flow fluorine fokhagyma fokhagymaval foltos food forditott formula foszfat foszfatmegkoto foszfor frag full futo garlic
+  generator granulalt granulatum green gyurus hamis hasznalt henger hetvegi hibas high hobby immunerosito instant iodine japan kalcium kalium karbonat keringeto kezi
+  kicsi kifuto kimert komplett komplex kontroll konzol korall korallzuzalek kozeli krill kuvetta laguna lampatarto large lebegteto lefolyofesu lejaratu lencse leopard
+  levegocso level life light lila line liquid liter little live magnesium magnezium mangan marine media medium membran merev mero mesh metal method mini modern motor
+  myaqua mysis nagy nano narancs natural nelkul neon nitrat nitrate nitrit nitrogen nori normal nyomelem nyomelemadagolo omega orange ozmozisviz pastel pellet pellets
+  penges phos phosphate phosphorus phytoplankton pink piros plankton plant plug potassium potpenge premium proba pulzalo pumpa pumpas purple rack random reactor ready
+  reagens reef refraktometer refugium return rock rokapofa roller rotor royal rozsaszin sand sarga saving shot shrimp silent skim skimmer slim snack soft sohal source
+  spirulina stabil standard starter strontium system szelen szen szilikat szilikatmegkoto szilikon szilikoncso szimbionta szivattyu szuroanyag szuroanyagtarto
+  szurozsak talajforgato tancolo tank tarto tech tengeri termek test teszt tisztito tisztogato titan toltet trap tricolor turbo tuzgeb ultra universal ures uvegrozsa
+  vege vilagito vilagosabb vizcso vizutantolto voros white xenia zeovit zoanthus zold zseles zucht
+`.trim().split(/\s+/)
+);
+/** What the steps of a test are about, in any compound: "akváriumvíz", "vízminta", "tengervízhez". */
+const WATER_AND_SAMPLE = /^(?:akvarium|viz|minta|tenger|ozmozis|csap)/;
+/** The maker says whose product it is, not which: "a Fauna Marin nitrát teszt fiolájába" stands beside a Fauna Marin food. From the most frequent first words of the same names. */
+const MAKERS = new Set(
+  `
+  aqua aquabee aquaforest aquaforte aqualight aquavital aquili arka autoaqua bassleer coral creations ecotech eheim essentials factory fauna flipper giesemann grotech
+  hanna hydor jebao jecod kessil korallen lift marin maxspect medic microbe neptune neptunian newa nutrition nyos oase ocean redsea resun rowa ruto salifert schego
+  seachem silbermann triton tropic tunze vertex vitalis
+`.trim().split(/\s+/)
+);
+
+const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const isAllCaps = (word: string): boolean => /^\p{Lu}{3,}$/u.test(word);
+/** The endings a name takes in a sentence: "AMIN-t", "Energyből", "Energyvel". */
+const ENDING = /^(?:[aeou]?[tsk]|[ae]|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|[a-z]al|[a-z]el|ra|re|rol|tol|ert|ja|je|[aeou]?nk|[aeou]?m)$/;
+const isFormOf = (own: string, word: string): boolean => word === own || (word.startsWith(own) && ENDING.test(word.slice(own.length)));
+
+/** The words of the name that say which product it is, folded; the ones written in capitals only ("AMIN") may be an everyday word otherwise, so they come apart. */
+function tellingWords(name: string): { telling: string[]; capitals: string[] } {
+  const words = (name.match(/\p{L}+/gu) ?? []).filter((word) => /^\p{Lu}/u.test(word));
+  const capitals = words.filter((word) => isAllCaps(word) && !MAKERS.has(fold(word))).map(fold);
+  return { telling: words.map(fold).filter((word) => word.length >= 4 && !EVERYDAY.has(word) && !MAKERS.has(word) && !WATER_AND_SAMPLE.test(word)), capitals: capitals.filter((word) => word.length >= 4) };
+}
+
+/** Does the sentence name the product: by a telling word, whole or with an ending, or by its capitals written as capitals? `sentence` and `name` as they are written. */
+export function namesProduct(sentence: string, name: string): boolean {
+  const { telling, capitals } = tellingWords(name);
+  return (sentence.match(/\p{L}+/gu) ?? []).some((word) => {
+    const folded = fold(word);
+    return telling.some((own) => isFormOf(own, folded)) || (isAllCaps(word) && capitals.includes(folded));
+  });
+}
+
+/** What may stand with a capital, or beside a dose, without being another product's name. */
+const DOSE_SENTENCE_WORDS = new Set(
+  `a az ez ezt ezek ennek ebbol ebben igen tehat igy itt akkor ha es de
+  adag adagja adagolas adagolasa adagolasat adagot adagold adagolja adagolj adagolni adj adjon tegyel tegyen cseppents hasznald hasznalj
+  napi naponta naponkent nap heti hetente hetenkent het minden mindennap reggel este egyszer
+  gyarto gyartoi gyartoja ajanlas ajanlasa ajanlott javasolt javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
+  liter literre literhez literenkent ml csepp viz vizhez akvarium akvariumhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
+  sps lps koralltap aminosav`
+    .split(/\s+/)
+    .filter(Boolean)
+);
+/** Another product said without its name, or with a small letter: kalkwasser is written so. */
+const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyik\w*|kalk(?!ul)\w*|\w*meszviz\w*|helyette)(?![a-z])/;
+
+/**
+ * MAY A DOSE THAT IS KNOWN FOR ONE PRODUCT ONLY STAND IN THIS SENTENCE (acrobot 80427: the wrong product's dose is the dearest mistake)? Every word with a capital has to be
+ * the product's own (any word of its name) or on the list above, so another product stops it without anybody knowing its name. A capital we do not know is a refusal too many.
+ */
+export function speaksOnlyOf(sentence: string, names: readonly string[]): boolean {
+  if (ANOTHER.test(fold(sentence))) return false;
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  return (sentence.match(/\p{L}+/gu) ?? []).every((word) => {
+    const folded = fold(word);
+    return !/\p{Lu}/u.test(word) || DOSE_SENTENCE_WORDS.has(folded) || /^(?:[lt]|[a-z]?h)$/.test(folded) || own.some((name) => isFormOf(name, folded));
+  });
+}
