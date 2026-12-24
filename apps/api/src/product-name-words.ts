@@ -123,8 +123,8 @@ const CORALS = "coral corals korall korallok korallokhoz koralloknal kokorall ko
 const WRITTEN_OUT = new Map(
   [
     ...ABBREVIATIONS.map(({ abbreviation, original, hungarian }) => [abbreviation, `${original} ${hungarian}`] as const),
-    ["SPS", `Small Polyp Stony Polyped kis apró ${CORALS}`] as const,
-    ["LPS", `Large Polyp Stony Polyped nagy ${CORALS}`] as const
+    ["SPS", `Small Polyp Stony Polyped kis apró kispolipú kispolipos ${CORALS}`] as const,
+    ["LPS", `Large Polyp Stony Polyped nagy nagypolipú nagypolipos ${CORALS}`] as const
   ].map(([abbreviation, words]) => [abbreviation, new Set(fold(words).match(/[a-z]+/g))])
 );
 const withoutWrittenOut = (sentence: string): string =>

@@ -319,12 +319,31 @@ const DEPENDS = /\b(?:fugg|fuggoen|hatarozza|szabja|mer(?:es|ese|esi|esek|esed|e
 const POINTS = /\b(?:ez|ezt|igy|ehhez)\b|:[\s*_]*$/;
 // "½" is no letter and no digit: nothing but letters and the marks of a sentence
 const isAdvice = (s: string): boolean => /^[a-z\s.,;:!?()"'„”–—-]*$/.test(s) && (s.replace(NO_COUNT, " ").match(/[a-z]+/g) ?? []).every((word) => ADVICE.test(word));
+/**
+ * "NINCS MINDEN TENGERI AKVÁRIUMRA ÉRVÉNYES HETI ADAG" says that there is no dose, and stopped three answers of 60 (card c5c07674, 2026-12-24). Every word of it is told here, and
+ * after its colon only what a dose depends on: "...: egy kupak" is none of these words. And as the guard reads each sentence alone, no other sentence may give something it would let
+ * go by itself (`givesUnread`): "Nincs mindenkire érvényes heti adag. Öt cseppet adj." stopped for this sentence only.
+ */
+const NO_COMMON_DOSE =
+  /^\s*(?:(?:az? )?(?:jod|aminosav|kalcium|magnezium|nyomelem|vitamin)[a-z]*,? (?:eseten |eseteben )?)?(?:nincs|nem letezik) (?:olyan )?(?:mindenkire|(?:minden|barmely) (?:(?:tengeri|korallos) )?(?:akvariumra|rendszerre|termekre|(?:[a-z]+[ -])?keszitmenyre)) ervenyes (?:napi|heti) adag\s*(?:$|:\s*([a-z][a-z\s,-]*)$)/;
+const WHY_NOT = /^(?:koncentracio[a-z]*|gyakorisag[a-z]*|termekenkent|rendszerenkent|akvariumonkent|elter(?:o|nek|het)?|jodszint[a-z]*)$/;
+const saysThereIsNone = (s: string): boolean => {
+  const told = NO_COMMON_DOSE.exec(s);
+  return told !== null && (told[1]?.match(/[a-z]+/g) ?? []).every((word) => (ADVICE.test(word) && !/^(?:ez|ezt|igy)$/.test(word)) || WHY_NOT.test(word));
+};
 const INTO_THE_WATER = /\b(?:akvarium(?:od)?ba|medencebe|rendszerbe|sz?umpba|tartalyba|vizbe)\b/;
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
   (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
     // "Önts két flakont az akváriumba, két hétig tart" gives it all the same, and so does "Két flakon kell az akváriumba, és két hétig tart"
     (DOSING_VERB.test(s) || INTO_THE_WATER.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
+/** Any word that begins like a number, or a digit. Wide on purpose ("hatóanyag" is one): it only takes the way out of `saysThereIsNone` away. */
+const NUMBER_LIKE = /\d|\b(?:egy(?!utt)|ket|har[mo]|negy|ot|hat|het|nyolc|kilenc|tiz|husz|szaz|fel|par|tobb|nehany|tucat|masfel|dupla)/;
+/**
+ * A sentence that may give something without a period and a water volume, which the guard does not read as a dose by itself: "Öt cseppet adj", "Egy kupak elég", "- öt", "A legtöbb
+ * akváriumban ez három". Any number, written out or not, and any unit but the word "adag".
+ */
+const givesUnread = (s: string): boolean => !timedOrPerVolume(s) && (NUMBER_LIKE.test(s) || UNIT_WORD.test(s.replace(/\badag[a-z]*/g, " ")));
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -542,13 +561,20 @@ const PLAIN_DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7\)?\s+([a-z][a-z\s\u2010\u2
 const DESCRIBES_PLAIN = /^(?:szolgalo|szant|keszult|valo|szamara|koncentralt|premium|folyekony)$/;
 const TELLS_OF_THE_PACK =
   /^(?:az?|es|kerdezett|emlitett|kozeli|lejaratu|tetel|valtozat|kiszereles|nev(?:e|eben)|megnevezeseben|megjeloleseben|datum|lejarat(?:kent)?|szerepel|arat|keszletet|most|nem|latom|latjuk)$/;
+/** What is in it, before the noun ("aminosavakat és vitaminokat tartalmazó koralltáp"), and whom it is for, after it ("vitamin-kiegészítő korallok számára"). No number, no "how much". */
+const MADE_OF = /^(?:(?:aminosav|vitamin|nyomelem|asvany|feherje|enzim|zsirsav)(?:ak|ok|ek)?(?:at|et|t)?|tartalmazo)$/;
+const FOR_WHOM = /\s+(?:(?:sps|lps|lagy|kemeny|tengeri|es|puha)[\s-]+)*(?:korallok|halak)\s+szamara$/;
+/** "..., amely a korallok növekedését és regenerálódását támogatja": what it does, not when or how much. */
+const WHAT_IT_DOES =
+  /^(?:amely|ami|az?|es|sps|lps|korallok|halak|novekedeset|regeneralodasat|szinezodeset|szineit|fejlodeset|taplalasat|egeszseget|vitalitasat|tamogatja|segiti|elosegiti)$/;
 const ENDS_IN_NOUN = new RegExp(`(?:${PRODUCT_NOUN.source})$`);
 function saysWhatItIsPlainly(masked: string): boolean {
   const [, phrase, rest = ""] = PLAIN_DEFINITION.exec(masked) ?? [];
   if (phrase === undefined) return false;
-  const words = phrase.split(/[\s\u2010\u2011-]+/).filter((word) => word !== "");
-  if (!ENDS_IN_NOUN.test(words.at(-1)!) || !words.every((word) => DESCRIBES.test(word) || DESCRIBES_PLAIN.test(word) || ENDS_IN_NOUN.test(word))) return false;
-  return (rest.replace(/\b20[12]\d(?:[. ]+\d{1,2})?(?:-[ae]s)?(?![a-z\d%])/g, " ").match(/[a-z0-9]+/g) ?? []).every((word) => TELLS_OF_THE_PACK.test(word));
+  const words = phrase.replace(FOR_WHOM, "").split(/[\s\u2010\u2011-]+/).filter((word) => word !== "");
+  if (!ENDS_IN_NOUN.test(words.at(-1)!) || !words.every((word) => DESCRIBES.test(word) || DESCRIBES_PLAIN.test(word) || MADE_OF.test(word) || ENDS_IN_NOUN.test(word))) return false;
+  const told = (rest.replace(/\b20[12]\d(?:[. ]+\d{1,2})?(?:-[ae]s)?(?![a-z\d%])/g, " ").match(/[^\s.,()\u2013-]+/g) ?? []);
+  return told.every((word) => TELLS_OF_THE_PACK.test(word)) || told.every((word) => WHAT_IT_DOES.test(word));
 }
 /** "<name 1000 ml> adagolása 100 liter akváriumvízre naponta 0,5 ml", "... adagja a gyártó szerint 0,5 ml ...": between the heading word and the amount only the words of a dose, and no number but the water's. */
 const DOSE_OF_IT = /^[^,;+\d]*\u00a7\W*(?:(?:gyartoi|ajanlott|javasolt|napi)\s+)?(?:adagolasa|adagja)\b([^;+]*)$/;
@@ -724,6 +750,7 @@ export function guardAnswerDoses(
       isTestStep(s, volumes.length, periods.length, raw, writtenNames)
     )
       continue;
+    if (saysThereIsNone(s) && !all.some((other) => givesUnread(plainOf(other)))) continue;
     // a dose we know for the day is not told as a weekly one either
     if (advice && (besideDose ? !/:[\s*_]*$/.test(s) && !LIST_ITEM.test(all[index + 1] ?? "") : DEPENDS.test(s) && !POINTS.test(s)) && (facts.length === 0 || facts.some((f) => periods.every((period) => f.period === period)))) continue;
     statements++;
