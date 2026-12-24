@@ -22,7 +22,8 @@ export function sizesOf(text: string): Set<string> {
 export const withoutSizes = (text: string): string => fold(text).replace(SIZE, " ");
 
 const PACKING = new Set("kimert vodor vodros vodorben doboz dobozos dobozban karton kartonos box zsak zsakos kifuto termek kozeli lejaratu".split(" "));
-const lineOf = (name: string): Set<string> =>
+/** The words of the product itself, whatever its pack. */
+export const lineOf = (name: string): Set<string> =>
   new Set(
     withoutSizes(name)
       .replace(/\(?\b20\d\d[./]\d{1,2}\)?/g, " ")

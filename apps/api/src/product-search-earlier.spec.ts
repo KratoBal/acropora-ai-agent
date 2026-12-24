@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 
 import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
 import { DOSE_GUARD_FALLBACK, guardAnswerDoses } from "./answer-dose-guard.js";
-import { EARLIER_DOSE_RULE, EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, MISSING_PACK_INSTRUCTIONS, PRODUCT_CONTEXT_OPEN, classifyProductContext } from "./product-context.js";
+import { EARLIER_DOSE_RULE, EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, MISSING_PACK_INSTRUCTIONS, PACK_OF_ONE_RULES, PRODUCT_CONTEXT_OPEN, classifyProductContext } from "./product-context.js";
 import { EARLIER_SEARCH_TIMEOUT_MS, asksOnlyAbout, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
 import type { ProductSearchOutcome, searchProducts } from "./product-search.js";
 
@@ -164,8 +164,94 @@ describe("the search of a question that names no product", () => {
     ] as const)
       it(`is not guessed: ${name}`, async () => {
         assert.deepEqual(await searchProductsForTurn(question, [earlier], search.search), unclear);
-        assert.equal(search.asked.length, 2, "nothing is searched for the guess");
+        // both salts are asked for their 5 kg pack, and both have one; where no name fits, nothing is searched for the guess
+        assert.equal(search.asked.length, earlier === SALT ? 4 : 2);
       });
+
+    /*
+      ONLY ONE OF THEM HAS THE SIZE (card 2ff265ed: nine of nine answers did not find the 25 kg salt). RED IF it is asked back or not found though one product has the
+      pack; if a plus the customer did not say is chosen for them; if the answer is not told to name it, or its dose may go out; or if an outage reads as "no such pack".
+    */
+    describe("when the earlier question fits several products, by the size", () => {
+      const ASKS_25 = "És a 25 kg-os?";
+      const both = (withSize: "salt" | "plus" | "none", order = salts) =>
+        catalogue({
+          [SALT]: many(...order),
+          "Aquaforest Reef Salt+": many("Aquaforest Reef Salt+ 22kg", ...(withSize === "plus" ? ["Aquaforest Reef Salt+ 25kg"] : [])),
+          "Aquaforest Reef Salt Tengeri só": many("Aquaforest Reef Salt - Tengeri só 5kg", ...(withSize === "salt" ? ["Aquaforest Reef Salt - Tengeri só 25kg (doboz)"] : []))
+        });
+      for (const order of [salts, [...salts].reverse()])
+        it(`it is the one that has it (${order[0]} first)`, async () => {
+          const turn = await searchProductsForTurn(ASKS_25, [SALT], both("salt", order).search);
+          assert.deepEqual(turn, { outcome: many("Aquaforest Reef Salt - Tengeri só 25kg (doboz)"), fromEarlierQuestion: false, withoutDoses: true, packOfOne: true });
+        });
+      it("the model gets it without the dose it may not tell", async () => {
+        const pack = { name: "Aquaforest Reef Salt - Tengeri só 25kg (doboz)", price: { gross: 41000 } };
+        const { search } = catalogue({ [SALT]: many(...salts), "Aquaforest Reef Salt Tengeri só": { ok: true, result: { hits: [{ ...pack, knowledge: [{ field: "dosing", value: "1 g/1 L" }] }] } } });
+        assert.deepEqual((await searchProductsForTurn(ASKS_25, [SALT], search)).outcome, { ok: true, result: { hits: [pack] } });
+      });
+      it("a plus is not chosen for them, and no pack at all is said so", async () => {
+        assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("plus").search), unclear);
+        assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("none").search), { ...unclear, noPack: "missing" });
+      });
+      it("an outage stays one", async () => {
+        const { search } = catalogue({ [SALT]: many(...salts), "Aquaforest Reef Salt+": outage, "Aquaforest Reef Salt Tengeri só": many("Aquaforest Reef Salt - Tengeri só 25kg") });
+        assert.deepEqual((await searchProductsForTurn(ASKS_25, [SALT], search)).outcome, outage);
+      });
+      it("no size, or more than three products: asked back without a search", async () => {
+        const larger = both("salt");
+        assert.deepEqual(await searchProductsForTurn("És a nagyobb kiszerelés?", [SALT], larger.search), unclear);
+        const reef = "Mennyibe kerül a Modern Reef 100ml?";
+        const four = catalogue({ [reef]: many(...["Cink", "Jód", "Bór", "Vas"].map((name) => `Modern Reef ${name} 100ml`)), "Modern Reef Cink": many("Modern Reef Cink 25kg") });
+        assert.deepEqual(await searchProductsForTurn(ASKS_25, [reef], four.search), unclear);
+        assert.deepEqual([larger.asked.length, four.asked.length], [2, 2]);
+      });
+    });
+
+    it("is the one whose whole name was said: Bio S and Pro Bio S, Ion-X A and B", async () => {
+      for (const [said, names, wanted] of [
+        ["Mennyibe kerül az Aquaforest Bio S 10ml?", ["Aquaforest Pro Bio S", "Aquaforest Bio S"], "Aquaforest Bio S"],
+        ["Mennyibe kerül a Modern Reef Ion-X A gyanta 10ml?", ["Modern Reef ION-X B gyanta", "Modern Reef Ion-X A gyanta"], "Modern Reef Ion-X A gyanta"]
+      ] as const) {
+        const { search } = catalogue({ [said]: many(...names.map((name) => `${name} 10ml`)), ...Object.fromEntries(names.map((name) => [name, many(`${name} 50ml`)])) });
+        assert.deepEqual(await searchProductsForTurn("És az 50 ml-es?", [said], search), { outcome: many(`${wanted} 50ml`), fromEarlierQuestion: false });
+      }
+      // here the "a" is an article, and says neither; at the start of a sentence too (barracuda on #174: the A's price and dose went out)
+      const knowledge = [{ field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }, { field: "dosing", value: "1 ml/100 L/day", source: "MANUFACTURER_PAGE" }];
+      const pack = (letter: string, size: string) => ({ ok: true as const, result: { hits: [{ name: `Modern Reef Ion-X ${letter} gyanta ${size}`, knowledge }] } });
+      for (const [ion, dose] of [
+        ["Mennyibe kerül a Modern Reef Ion-X gyanta 10ml?", false],
+        ["Szia! A Modern Reef Ion-X gyanta 10ml mennyibe kerül?", false],
+        ["Jó napot. A Modern Reef Ion-X gyanta 10ml érdekel.", false],
+        ["Érdekel A Modern Reef Ion-X gyanta 10ml", false],
+        ["Szia! A Modern Reef Ion-X A gyanta 10ml mennyibe kerül?", true]
+      ] as const) {
+        const [a, b] = [pack("A", "10ml"), pack("B", "10ml")];
+        const { search } = catalogue({ [ion]: { ok: true, result: { hits: [...b.result.hits, ...a.result.hits] } }, "Modern Reef Ion-X B gyanta": pack("B", "50ml"), "Modern Reef Ion-X A gyanta": pack("A", "50ml") });
+        const priced = await searchProductsForTurn("És az 50 ml-es?", [ion], search);
+        assert.deepEqual(priced, dose ? { outcome: pack("A", "50ml"), fromEarlierQuestion: false } : unclear, ion);
+        assert.deepEqual((await searchProductsForTurn("És hogyan adagoljam?", [ion], search)).dose?.names, dose ? ["Modern Reef Ion-X A gyanta 10ml"] : undefined, ion);
+      }
+    });
+
+    /*
+      THE SEARCH READS THE DESCRIPTIONS TOO. Measured 2026-12-24 on the shop's catalogue: after "Trace 1" and "Cink" it found the Trace 2 and the ONE4REEF alone, and their price
+      was given for the asked one's other pack. RED IF a hit is taken whose name lacks a word that is no kind of product; or a coral food is refused for being called one.
+    */
+    it("is no other product that the search found by its description", async () => {
+      for (const [said, hit, line] of [
+        ["Mennyibe kerül a Fauna Marin Trace 1 Metallic 250ml?", "Fauna Marin Trace 2 Metallic", "Fauna Marin Trace 2 Metallic"],
+        ["Mennyibe kerül a Modern Reef Cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
+        ["mennyibe kerül a modern reef cink 250ml?", "Modern Reef ONE4REEF", "Modern Reef ONE4REEF"],
+        ...["teszt", "lámpa", "pumpa", "tartó"].map((article) => [`Mennyibe kerül az Aquaforest Kalium ${article} 250ml?`, "Aquaforest Kalium", "Aquaforest Kalium"] as const)
+      ] as const) {
+        const knowledge = [{ field: "dosingMode", value: "FIXED", source: "MANUFACTURER_PAGE" }, { field: "dosing", value: "1 ml/100 L/day", source: "MANUFACTURER_PAGE" }];
+        const found: ProductSearchOutcome = { ok: true, result: { hits: [{ name: `${hit} 250ml`, knowledge }] } };
+        const { search } = catalogue({ [said]: found, [line]: many(`${hit} 500ml`) });
+        assert.deepEqual((await searchProductsForTurn("És az 500 ml-es?", [said], search)).noPack, "unclear", said);
+        assert.equal((await searchProductsForTurn("És hogyan adagoljam?", [said], search)).dose, undefined, said);
+      }
+    });
     it("is given when one product is meant: the plus is said, or every hit is a pack of it", async () => {
       const plus = "Mennyibe kerül az Aquaforest Reef Salt+ 22kg?";
       assert.deepEqual((await searchProductsForTurn("És az 5 kg-os?", [plus], saltSearch(plus, salts).search)).outcome, many("Aquaforest Reef Salt+ 5kg"));
@@ -489,10 +575,10 @@ describe("what the model is handed for a follow-up question", () => {
       ]
     }
   };
-  const ask = async (question: string, { between = [], output = "Rendben.", product = tunzeWithDose }: { between?: string[]; output?: string; product?: ProductSearchOutcome } = {}) => {
+  const ask = async (question: string, { between = [], output = "Rendben.", product = tunzeWithDose, others = {} }: { between?: string[]; output?: string; product?: ProductSearchOutcome; others?: Record<string, ProductSearchOutcome> } = {}) => {
     globalThis.fetch = (async (url: string | URL) => {
       const q = new URL(String(url)).searchParams.get("q");
-      const found = q === TUNZE ? product : empty;
+      const found = q === TUNZE ? product : (others[q ?? ""] ?? empty);
       return new Response(JSON.stringify(found.ok ? found.result : null), { status: 200 });
     }) as typeof fetch;
     let instructions = "";
@@ -571,6 +657,14 @@ describe("what the model is handed for a follow-up question", () => {
     assert.equal(instructions.includes(EMPTY_RESULT_INSTRUCTIONS), false);
     assert.equal(instructions.includes("34900"), false);
     assert.equal(seen.state, "empty");
+  });
+
+  it("a pack that only one of two products has: the model is told to name it", async () => {
+    const [black, white] = ["Tunze Turbelle Nanostream 6045 Fekete", "Tunze Turbelle Nanostream 6045 Fehér"];
+    const product: ProductSearchOutcome = { ok: true, result: { hits: [{ name: black }, { name: white }] } };
+    const { instructions, seen } = await ask("És az 1 literes mennyibe kerül?", { product, others: { [white]: hits(`${white} 1 l`, "5500.0000") } });
+    assert.ok(instructions.includes(PACK_OF_ONE_RULES) && instructions.includes("5500.0000"));
+    assert.equal(seen.state, "hits");
   });
 
   it("three steps: another product asked about in between, then the price: no price of the first in front of the model", async () => {

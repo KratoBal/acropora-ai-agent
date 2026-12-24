@@ -5,6 +5,7 @@ import { NO_PRODUCT_CONTEXT_INSTRUCTIONS } from "./no-product-context.js";
 import {
   EMPTY_RESULT_INSTRUCTIONS,
   MISSING_PACK_INSTRUCTIONS,
+  PACK_OF_ONE_RULES,
   NO_PRICE_WITHOUT_DATA,
   KNOWLEDGE_ANSWER_RULES,
   PRODUCT_CONTEXT_CLOSE,
@@ -203,6 +204,9 @@ describe("what the model is told about the catalogue", () => {
 
   it("when the earlier question fits several products it is asked back, and not said to be not found", () => {
     assert.equal(productContextInstructions({ ok: true, result: { hits: [] } }, false, "unclear"), UNCLEAR_PACK_INSTRUCTIONS);
+    const one = (packOfOne: boolean) => productContextInstructions({ ok: true, result: { hits: [{ name: "Reef Salt 25kg" }] } }, false, undefined, false, packOfOne);
+    assert.ok(one(true).startsWith(PACK_OF_ONE_RULES) && one(true).includes("Reef Salt 25kg"));
+    assert.equal(one(false).includes(PACK_OF_ONE_RULES), false);
     const text = UNCLEAR_PACK_INSTRUCTIONS.replace(/\s+/g, " ");
     assert.match(text, /TÖBB KÜLÖNBÖZŐ TERMÉK[\s\S]*Kérdezd meg, melyik termékre gondol[\s\S]*Ne válassz helyette, és egyiknek se mondd az árát, a készletét vagy az adagját[\s\S]*Ne állítsd, hogy ilyen kiszerelés nincs, vagy hogy nem találtuk/);
     assert.doesNotMatch(text, /NEM TALÁLTUNK/);
