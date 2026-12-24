@@ -21,7 +21,8 @@ const ROUTES = [
   "/v1/media-tags",
   "/v1/knowledge-answers",
   "/v1/research-queries",
-  "/v1/research-summaries"
+  "/v1/research-summaries",
+  "/v1/lab-letter-summaries"
 ] as const;
 
 function app() {
@@ -45,7 +46,7 @@ const hit = (a: ReturnType<typeof app>, url: string) =>
   a.inject({ method: "POST", url, headers: { authorization: `Bearer ${TOKEN}` }, payload: {} });
 
 describe("the model endpoints' rate limit, per endpoint", () => {
-  it("every one of the endpoints (ten since /v1/media-tags) has a bucket of its own, named by the route it matched", async () => {
+  it("every one of the endpoints (eleven since /v1/lab-letter-summaries) has a bucket of its own, named by the route it matched", async () => {
     // a fresh app per endpoint: its own 20 end in a 429 on the 21st, and another endpoint is not refused by it. An endpoint without the call, or
     // one sharing a bucket with another, fails here by name.
     for (const [index, route] of ROUTES.entries()) {

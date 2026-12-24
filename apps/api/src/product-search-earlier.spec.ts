@@ -812,10 +812,17 @@ describe("what the model is handed for a follow-up question", () => {
     assert.equal((await ask("És hogyan adagoljam?", { output })).answer, DOSE_GUARD_FALLBACK);
   });
 
+  const MAKERS_DOSE: ProductSearchOutcome = {
+    ok: true,
+    result: { hits: [{ name: "Tunze Turbelle Nanostream 6045 Áramoltató", knowledge: [["dosingMode", "FIXED"], ["dosing", "0.5 ml/100 L/day"]].map(([field, value]) => ({ field, value, source: "MANUFACTURER_PAGE" })) }] }
+  };
   it("a dose question without a product: asked back which one, not sent to the label of \"this product\"", async () => {
     const question = "Mennyi aminosavat adjak naponta?";
     const { answer, body } = await ask(question, { first: true, output: "Naponta 0,5 ml 100 liter vízhez.", others: { [question]: tunzeWithDose } });
     assert.deepEqual([answer, body.doseGuardRule], [DOSE_WHICH_PRODUCT, "no-product-named"]);
+    // named now, or in the question before: they are not asked again
+    const nameless = "Adagolásra a legjobb a naponta 0,5 ml 100 liter vízhez.";
+    assert.deepEqual([(await ask(TUNZE, { first: true, output: nameless })).answer, (await ask("És hogyan adagoljam?", { output: nameless, product: MAKERS_DOSE })).answer], [DOSE_GUARD_FALLBACK, DOSE_GUARD_FALLBACK]);
   });
 
   it("the product asked about now is not announced as an earlier one", async () => {

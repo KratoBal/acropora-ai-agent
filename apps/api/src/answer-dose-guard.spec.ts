@@ -1202,7 +1202,12 @@ describe("a dose of a found product nobody named", () => {
   });
   it("may stand without it when the customer named that product, and not when they named another", () => {
     for (const text of [...NAMELESS, ...NAMED]) assert.equal(rule(text, outcome([amin])), "out", text);
-    for (const text of NAMELESS) assert.equal(rule(text, outcome([energy])), "no-product-named", text);
+    for (const text of NAMELESS) assert.equal(rule(text, outcome([energy])), "not-in-catalogue", text);
+    // the price of the same product before it, in either way of writing the money (barracuda on #177)
+    for (const money of ["Ft", "forint"]) {
+      assert.equal(rule(`A Fauna Marin AMIN 1000 ml ára 29 990 ${money}. Az adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez.`, outcome([amin])), "out", money);
+      assert.notEqual(rule(`Az Aquaforest Energy ára 5 990 ${money}. Az adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez.`, outcome([amin])), "out", money);
+    }
   });
   it("is never another product's", () => {
     for (const asked of [undefined, [amin], [energy]]) for (const text of ANOTHERS) assert.notEqual(rule(text, outcome(asked)), "out", text);

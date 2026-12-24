@@ -149,6 +149,12 @@ import {
   measurementRecommendationInput,
   parseRecommendationRequest
 } from "./measurement-recommendation.js";
+import {
+  addedByDraft,
+  LAB_LETTER_INSTRUCTIONS,
+  labLetterInput,
+  parseLabLetterRequest
+} from "./lab-letter.js";
 import { buildTime, buildVersion } from "./build-version.js";
 import {
   answerIsRatable,
@@ -1563,6 +1569,91 @@ export function buildApp(dependencies: AppDependencies = {}) {
           timeoutMs: limits.timeoutMs
         },
         "OpenAI request failed for a measurement recommendation"
+      );
+
+      return reply.code(failure.status).send(failure.body);
+    }
+  });
+
+  /**
+   * The Hungarian summary of a laboratory's letter (Acropora OS card d9f9761f).
+   *
+   * The OS server calls it with the shared token and sends the masked letter
+   * alone. Nothing is stored here or at the provider, and the letter is never
+   * logged. A draft that adds a number of its own is refused (`lab-letter.ts`).
+   */
+  app.post("/v1/lab-letter-summaries", async (request, reply) => {
+    if (!tokenIsValid(request.headers.authorization)) {
+      return reply.code(401).send({
+        error: "unauthorized"
+      });
+    }
+
+    if (!consumeRateLimits(routeRateBuckets(request))) {
+      return reply
+        .code(429)
+        .header("Retry-After", "60")
+        .send({
+          error: "rate limit exceeded"
+        });
+    }
+
+    const parsed = parseLabLetterRequest(request.body);
+
+    if (!parsed.ok) {
+      return reply.code(400).send({
+        error: parsed.error
+      });
+    }
+
+    if (!process.env.OPENAI_API_KEY) {
+      return reply.code(503).send({
+        error: "AI provider is not configured"
+      });
+    }
+
+    const model = process.env.OPENAI_MODEL ?? "gpt-5.1";
+    const askedAt = Date.now();
+
+    try {
+      const response = await openai.responses.create({
+        model,
+        instructions: LAB_LETTER_INSTRUCTIONS,
+        input: [
+          {
+            role: "user",
+            content: labLetterInput(parsed.letter)
+          }
+        ],
+        store: false
+      });
+
+      const text = (response.output_text ?? "").trim();
+      const added = addedByDraft(text, parsed.letter);
+
+      if (!text || added.length) {
+        request.log.warn(
+          { added: added.length, empty: !text },
+          "the letter summary was refused"
+        );
+        return reply.code(502).send({
+          error: "no usable summary"
+        });
+      }
+
+      return { text, model };
+    } catch (error) {
+      const failure = aiProviderFailure(error, Date.now() - askedAt);
+
+      // never the error object: a provider error can quote a key back at us
+      request.log.error(
+        {
+          aiProviderError: safeErrorSummary(error),
+          aiProviderOutcome: failure.body.error,
+          waitedMs: failure.body.waitedMs,
+          timeoutMs: limits.timeoutMs
+        },
+        "OpenAI request failed for a lab letter summary"
       );
 
       return reply.code(failure.status).send(failure.body);
