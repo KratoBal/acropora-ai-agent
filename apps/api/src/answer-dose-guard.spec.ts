@@ -1264,6 +1264,23 @@ describe("an abbreviation written out, and advice without an amount", () => {
       assert.equal(ok(`Az AMIN adagja naponta 0,5 ml 100 literre. ${text}`, earlier), false, text);
     }
   });
+  /* barracuda on #178: the guard reads each sentence alone, and the amount stood in the one beside it. */
+  it("a line that names the daily dose, or points at one, is no advice", () => {
+    for (const text of [
+      "Napi adag:\n- egy kupak", "Az Energy adagolása\n\nNapi adag:\n- öt csepp", "**Napi adag**\n\n- egy kupak", "Az Aquaforest Energyből öt cseppet adj a vízhez. Ez a napi adag.",
+      "Az Energyből egy kupak kell. Ez a gyártó szerint a napi adag.", "Az Energyből két cseppet adj. Ne lépd túl a napi adagot.", "Az Energyből két cseppet adj. A termék címkéje az irányadó. Ne lépd túl a napi adagot.",
+      "Öt csepp kell. Ez a mért fogyás szerint a napi adag.", "A mért fogyás szerint a napi adag:\n- öt csepp", "A napi adag ½.", "A mért fogyás szerint a napi adag ½.", "Lépd túl a napi adagot, ha a mért szint alacsony."
+    ]) {
+      assert.equal(ok(text, none), false, text);
+      assert.equal(ok(`Az AMIN adagja naponta 0,5 ml 100 literre. Az Energyből egy kupak kell. ${text}`, earlier), false, text);
+    }
+    const dose = "Az AMIN adagja naponta 0,5 ml 100 literre.";
+    for (const [after, out] of [
+      ["Ez a napi adag.", true], ["Ne lépd túl a napi adagot.", true], ["A termék címkéje az irányadó. Ne lépd túl a napi adagot.", true],
+      ["Az Energyből egy kupak kell. Ez a napi adag.", false], ["Lépd túl a napi adagot.", false], ["Napi adag:\n- egy kupak", false], ["Napi adag:\negy kupak", false], ["\n\n**Napi adag**\n\n- egy kupak", false]
+    ] as const)
+      assert.equal(ok(`${dose} ${after}`, earlier), out, after);
+  });
   it("a dose known for the day is not told as a weekly one", () => {
     for (const [text, out] of [["Ez a napi adag.", true], ["Ez a heti adag.", false]] as const) assert.equal(ok(`Az AMIN adagja naponta 0,5 ml 100 literre. ${text}`, earlier), out, text);
   });
