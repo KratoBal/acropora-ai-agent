@@ -22,6 +22,9 @@ import type { ProductSearchOutcome } from "./product-search.js";
 
 export const DOSE_GUARD_FALLBACK =
   "Erre a termékre a pontos adagolást most nem tudom biztonsággal megadni. Kérlek, nézd meg a termék címkéjét, vagy kérdezd a kollégánkat, szívesen segít.";
+/** The dose was right for a product nobody named: the question may have meant another one. */
+export const DOSE_WHICH_PRODUCT =
+  "Melyik termék adagolására vagy kíváncsi? Írd meg a nevét, és megnézem. A termék címkéjén is megtalálod, és a kollégánk is szívesen segít.";
 
 interface Dose {
   amount: string;
@@ -539,10 +542,19 @@ function hitNamesOf(outcome: ProductSearchOutcome): string[] {
     .filter((name): name is string => typeof name === "string" && name.trim() !== "")
 }
 
-/** The products the one dose we have is for, when it was found for an earlier question (`outcomeForDoseGuard`). */
-function onlyForOf(outcome: ProductSearchOutcome): string[] | null {
-  const hits = outcome.ok ? (outcome.result as { hits?: { onlyFor?: string[] }[] })?.hits : undefined;
-  return Array.isArray(hits) ? (hits.find((hit) => Array.isArray(hit?.onlyFor))?.onlyFor ?? null) : null;
+/** The products a hit's dose is for: itself, or `onlyFor` when it was found for an earlier question (`outcomeForDoseGuard`). */
+function holdersOf(outcome: ProductSearchOutcome, dose: (value: Dose) => boolean): string[] {
+  const hits = outcome.ok ? (outcome.result as { hits?: { name?: unknown; onlyFor?: string[] }[] })?.hits : undefined;
+  if (!Array.isArray(hits)) return [];
+  return hits.filter((hit) => fixedDosesOf({ ok: true, result: { hits: [hit] } }).some(dose)).flatMap((hit) => (Array.isArray(hit?.onlyFor) ? hit.onlyFor : [String(hit?.name ?? "")]));
+}
+/** Has the customer named the product, now or in an earlier question? Then they are not asked which one they mean (barracuda on #177). */
+const isNamed = (outcome: ProductSearchOutcome): boolean =>
+  askedForOf(outcome).length > 0 || (outcome.ok && ((outcome.result as { hits?: { onlyFor?: unknown }[] } | null)?.hits ?? []).some((hit) => Array.isArray(hit?.onlyFor)));
+/** The one product the customer named (`TurnSearch.asked`): only its dose may stand without its name. */
+function askedForOf(outcome: ProductSearchOutcome): string[] {
+  const names = outcome.ok ? (outcome.result as { askedFor?: unknown } | null)?.askedFor : undefined;
+  return Array.isArray(names) ? names.map(String) : [];
 }
 
 function isBareName(sentence: string, names: readonly string[]): boolean {
@@ -609,7 +621,8 @@ export type DoseGuardRule =
   | "per-volume-count"
   | "litre-dose"
   | "no-fixed-dose"
-  | "not-in-catalogue";
+  | "not-in-catalogue"
+  | "no-product-named";
 
 export type DoseGuardResult =
   | { ok: true; doseStatements: number }
@@ -627,7 +640,7 @@ export function guardAnswerDoses(
   const facts = fixedDosesOf(outcome);
   const writtenNames = hitNamesOf(outcome);
   const names = writtenNames.map((name) => fold(name).trim());
-  const onlyFor = onlyForOf(outcome);
+  const askedFor = askedForOf(outcome);
   let statements = 0;
   let before = "";
   const all = sentences(answer, writtenNames);
@@ -685,27 +698,28 @@ export function guardAnswerDoses(
     statements++;
     if (facts.length === 0)
       return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: raw.trim() };
-    const matches =
+    const isThis = (f: Dose): boolean =>
       amounts.length === 1 &&
       volumes.length === 1 &&
       periods.length === 1 &&
-      facts.some(
-        (f) =>
-          f.amount === num(amounts[0]![1]!) &&
-          f.unit === (/^(?:ml|milli)/.test(amounts[0]![2]!) ? "ml" : "drop") &&
-          /^(?:l|ltr|liter|litre)/.test(volumes[0]![2]!) &&
-          f.volume === num(volumes[0]![1]!) &&
-          f.period === periods[0]
-      );
-    // the earlier product's dose: it has to be named in the sentence, or in the one that leads to it when this one has no subject of its own, and nobody else may be
-    if (matches && onlyFor !== null) {
+      f.amount === num(amounts[0]![1]!) &&
+      f.unit === (/^(?:ml|milli)/.test(amounts[0]![2]!) ? "ml" : "drop") &&
+      /^(?:l|ltr|liter|litre)/.test(volumes[0]![2]!) &&
+      f.volume === num(volumes[0]![1]!) &&
+      f.period === periods[0];
+    const matches = facts.some(isThis);
+    // WHOSE DOSE IT IS (acrobot 80673): its product is named in the sentence, or in the one that leads to it when this one has no subject of its own, and nobody else may be. "Mennyi
+    // aminosavat adjak naponta?" finds the AMIN beside nine others, and its dose went out without a name, and as another product's. Without a name only when the customer named it.
+    if (matches) {
+      const holders = holdersOf(outcome, isThis);
       // one bare heading may stand between ("Az AMIN ... . / A gyártó ajánlása szerint: / - 0,5 ml ..."), as the model writes it
       const above = all[index - 1] ?? "";
-      const own = [raw, ...(/:[\s*_]*$/.test(above) && hasNoSubjectOfItsOwn(above, onlyFor) ? [above] : [])];
+      const own = [raw, ...(/:[\s*_]*$/.test(above) && hasNoSubjectOfItsOwn(above, holders) ? [above] : [])];
       const lead = all[index - own.length] ?? "";
-      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) && hasNoSubjectOfItsOwn(raw, onlyFor) ? [...own, lead] : [];
-      if (about.length === 0 || !about.every((text) => speaksOnlyOf(text, onlyFor)))
-        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+      const led = hasNoSubjectOfItsOwn(raw, holders) && (saysAnyOf(lead, holders) || askedFor.some((name) => holders.includes(name)));
+      const about = saysAnyOf(raw, holders) ? [raw] : led ? [...own, lead] : [];
+      if (about.length === 0) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: raw.trim() };
+      if (!about.every((text) => speaksOnlyOf(text, holders))) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     }
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
