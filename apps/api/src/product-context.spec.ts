@@ -9,7 +9,8 @@ import {
   PRODUCT_CONTEXT_OPEN,
   productContextInstructions,
   productContextSummary,
-  SEARCH_UNAVAILABLE_INSTRUCTIONS
+  SEARCH_UNAVAILABLE_INSTRUCTIONS,
+  UNKNOWN_VALUE_RULES
 } from "./product-context.js";
 
 const withHits = {
@@ -121,6 +122,28 @@ describe("what the model is told about the catalogue", () => {
     // the rules stand before the data block, not inside it
     assert.ok(instructions.indexOf(KNOWLEDGE_ANSWER_RULES) < instructions.indexOf(PRODUCT_CONTEXT_OPEN));
     assert.ok(!NO_PRODUCT_CONTEXT_INSTRUCTIONS.includes(KNOWLEDGE_ANSWER_RULES));
+  });
+
+  // Acropora OS card ec5ba51e: null is "we do not know", 0 is "none in stock"
+  it("a katalógussal együtt jön, mit jelent a null és mit a 0, a hibaágakon nem", () => {
+    const instructions = productContextInstructions(withHits);
+    assert.ok(instructions.includes(UNKNOWN_VALUE_RULES));
+    assert.ok(instructions.indexOf(UNKNOWN_VALUE_RULES) < instructions.indexOf(PRODUCT_CONTEXT_OPEN));
+    for (const must of ["NEM TUDJUK", "Ne becsülj", "a leírásban álló összeget se", "az árat most nem látod", "a készletet most nem látod", "azt se, hogy nincs", "A 0 mennyiség viszont tudott adat: nincs raktáron", "Másik termék árát"])
+      assert.ok(UNKNOWN_VALUE_RULES.includes(must), must);
+    for (const other of [NO_PRODUCT_CONTEXT_INSTRUCTIONS, EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
+      assert.ok(!other.includes(UNKNOWN_VALUE_RULES));
+  });
+
+  it("a szabályok sorszáma folytonos, és mindegyik egyszer áll", () => {
+    const rules = productContextInstructions(withHits).split(PRODUCT_CONTEXT_OPEN)[0]!;
+    assert.deepEqual([...rules.matchAll(/^(\d)\. /gm)].map((m) => m[1]), ["1", "2", "3", "4", "5"]);
+  });
+
+  it("a null és a 0 változatlanul megy a modell elé, egyik sem lesz a másik", () => {
+    const result = { hits: [{ name: "A", price: null, stock: null }, { name: "B", price: { gross: 100 }, stock: { quantity: 0 } }] };
+    const block = productContextInstructions({ ok: true, result }).split(PRODUCT_CONTEXT_OPEN)[1]!.split(PRODUCT_CONTEXT_CLOSE)[0]!;
+    assert.deepEqual(JSON.parse(block), result);
   });
 
   it("treats a projection it cannot read as no hits, rather than throwing", () => {
