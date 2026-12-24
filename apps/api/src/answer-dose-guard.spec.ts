@@ -1134,7 +1134,11 @@ describe("a pack's size, a portion of food and a glass tank are no dose", () => 
     for (const text of [
       "Felnőtt halaknak általában napi **1–2 kis adag** elég: egyszerre csak annyit adj, amennyit rövid idő alatt elfogyasztanak.",
       "Napi **2 kis adag** elég, annyi, amennyit a halak pár perc alatt felfalnak.", "Naponta 1-2 kis adagot adj, amennyit a halak megeszik.", "Napi 2 adag elég, amit pár percen belül elfogyasztják.",
-      "A korallokat ne etesd túl. A halaknak napi 2 kis adag elég, amennyit pár perc alatt elfogyasztanak."
+      "A korallokat ne etesd túl. A halaknak napi 2 kis adag elég, amennyit pár perc alatt elfogyasztanak.",
+      // stopped in the question set's run of 2026-12-24 17:45 (acrobot 80897)
+      "Felnőtt halaknak általában napi **1–2 kis adag** elég: annyit adj, amennyit rövid idő alatt elfogyasztanak, hogy ne maradjon eleség az aljzaton.",
+      "Napi 1–2 kis adag eleség elég a halaknak.", "Naponta kétszer etess kis adagot.", "A halakat napi 1–2 kis adaggal etesd.", "Inkább naponta többször etess apró adagot, hogy ne maradjon eleség a vízben.",
+      "A korallok fényt kérnek. A halakat naponta kétszer etesd, egyszerre 1 kis adagot adj."
     ])
       assert.equal(guardAnswerDoses(text, hits).ok, true, text);
     for (const text of [
@@ -1142,7 +1146,11 @@ describe("a pack's size, a portion of food and a glass tank are no dose", () => 
       // the coral or the product stands beside it, and no fish is named (barracuda on #175)
       "A korallok etetése:\n- Naponta 2 adagot adj, amennyit pár perc alatt elfogyasztanak.", "A koralloknak az AMIN való. Naponta 2 adagot adj, amennyit pár perc alatt megesznek.",
       "Az AMIN jó választás. Naponta 2 adagot adj, amennyit pár perc alatt felfalnak.", "Az SPS is eszik. Naponta 2 adagot adj, amennyit elfogyasztanak.",
-      "Napi 2 adag nitrátcsökkentő, a baktériumok elfogyasztják.", "Napi 2 kis adag elég a halaknak."
+      "Napi 2 adag nitrátcsökkentő, a baktériumok elfogyasztják.", "Napi 2 kis adag elég a halaknak.",
+      // told to feed or to give food, and a coral, a product, the water or a unit is in it
+      "A korallokat naponta kétszer etesd, kis adagot adj.", "A korallok is esznek. Naponta kétszer etess kis adagot.", "Az AMIN jó választás. Naponta kétszer etess kis adagot.", "Naponta 2 adag AMIN eleség elég a halaknak.",
+      "Naponta 2 adag eleséget adj a vízbe a halaknak.", "A halakat naponta 5 csepp eleséggel etesd.", "A halaknak naponta 2 ml eleséget adj.", "Naponta 2 g eleség elég a halaknak.", "A halakat naponta 2 gramm haltáppal etesd.",
+      "Naponta 12 adag eleség elég a halaknak.", "Naponta 2 adag vitamint adj a halaknak az eleségben.", "A halaknak naponta 2 adagot adj 100 literre."
     ])
       assert.equal(guardAnswerDoses(text, hits).ok, false, text);
   });
