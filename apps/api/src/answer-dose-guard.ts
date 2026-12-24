@@ -337,13 +337,24 @@ const givesAPack = (s: string) =>
   (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
     // "Önts két flakont az akváriumba, két hétig tart" gives it all the same, and so does "Két flakon kell az akváriumba, és két hétig tart"
     (DOSING_VERB.test(s) || INTO_THE_WATER.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
-/** Any word that begins like a number, or a digit. Wide on purpose ("hatóanyag" is one): it only takes the way out of `saysThereIsNone` away. */
-const NUMBER_LIKE = /\d|\b(?:egy(?!utt)|ket|har[mo]|negy|ot|hat|het|nyolc|kilenc|tiz|husz|szaz|fel|par|tobb|nehany|tucat|masfel|dupla)/;
+/** Any word that begins like a number, a fraction sign, or a share. Wide on purpose ("hatóanyag" is one): it only takes the way out of `saysThereIsNone` away. */
+const NUMBER_LIKE =
+  /[\u00bc-\u00be\u2150-\u215e]|\b(?:egy(?!utt)|ket|har[mo]|negy|ot|hat|het(?!i\b|ente\b|enkent\b)|nyolc|kilenc|tiz|husz|szaz|ezer|ezr|fel|par|tobb|nehany|tucat|masfel|dupla|tripla|teljes|egesz)/;
+const PACK_LIKE = /\b(?:uveg|flakon|flaska|palack|tubus|doboz|zacsko|kupak|ampulla|pipetta|fecskendo|csipet|marek|csepp)/;
+/** Telling somebody to put it in, whatever the amount is called ("Naponta adj bele bőven"). "Ne kezdd el találomra adagolni" and the noun "adagolás" tell nobody to. */
+const GIVES = /\b(?:adagol(?!as|o)|ad[jd]|adni|adhat|teg[yd]|tenni|tehet|tolt|ont|rak[dj]|csepeg|cseppent|potold|potolj|hasznal[dj]|keverj|keverd|novel|emel)/;
+const DO_NOT = /\bne (?:(?:kezd[a-z]* (?:el|bele)|talalomra) ){0,2}adagol[a-z]*/g;
 /**
- * A sentence that may give something without a period and a water volume, which the guard does not read as a dose by itself: "Öt cseppet adj", "Egy kupak elég", "- öt", "A legtöbb
- * akváriumban ez három". Any number, written out or not, and any unit but the word "adag".
+ * A sentence that may give something the guard does not read as a dose by itself: "Öt cseppet adj", "- öt", "A legtöbb akváriumban ez három", and with a period or a water volume
+ * too, when the number is written out: "Naponta ötöt adj", "100 literre öt elég", "Naponta a dupláját add" (barracuda, #183). What stays: a sentence that gives nothing, and a
+ * period or a volume with digits, which the guard checks.
  */
-const givesUnread = (s: string): boolean => !timedOrPerVolume(s) && (NUMBER_LIKE.test(s) || UNIT_WORD.test(s.replace(/\badag[a-z]*/g, " ")));
+const givesUnread = (s: string): boolean => {
+  if (saysThereIsNone(s)) return false;
+  if (NUMBER_LIKE.test(s) || PACK_LIKE.test(s)) return true;
+  const digits = /\d/.test(s);
+  return !(digits && timedOrPerVolume(s)) && (digits || GIVES.test(s.replace(DO_NOT, " ")) || UNIT_WORD.test(s.replace(/\badag[a-z]*/g, " ")));
+};
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -697,6 +708,7 @@ export function guardAnswerDoses(
   let afterDose = false;
   const all = sentences(answer, writtenNames);
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
+  let unread: boolean | undefined;
   for (const [index, raw] of all.entries()) {
     const plain = plainOf(raw);
     const listItem = LIST_ITEM.test(raw);
@@ -750,7 +762,7 @@ export function guardAnswerDoses(
       isTestStep(s, volumes.length, periods.length, raw, writtenNames)
     )
       continue;
-    if (saysThereIsNone(s) && !all.some((other) => givesUnread(plainOf(other)))) continue;
+    if (saysThereIsNone(s) && !(unread ??= all.some((other) => givesUnread(plainOf(other))))) continue;
     // a dose we know for the day is not told as a weekly one either
     if (advice && (besideDose ? !/:[\s*_]*$/.test(s) && !LIST_ITEM.test(all[index + 1] ?? "") : DEPENDS.test(s) && !POINTS.test(s)) && (facts.length === 0 || facts.some((f) => periods.every((period) => f.period === period)))) continue;
     statements++;

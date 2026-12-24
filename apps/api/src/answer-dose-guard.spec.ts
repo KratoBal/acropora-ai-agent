@@ -1334,15 +1334,18 @@ describe("the false stops of the rewrite run", () => {
   ];
   it("'there is no dose for everyone' is no dose", () => {
     for (const text of NO_DOSE) for (const outcome of both) assert.deepEqual(guardAnswerDoses(text, outcome), { ok: true, doseStatements: 0 }, text);
+    assert.equal(ok("Nincs mindenkire érvényes heti adag: a mért szint határozza meg.", found), true);
     // the dose we know, beside it, is read as ever
     assert.equal(ok(`Nincs minden aminosav-készítményre érvényes napi adag. ${DOSE}`, found), true);
     assert.equal(ok(`Nincs minden aminosav-készítményre érvényes napi adag. ${DOSE.replace("0,5", "5")}`, found), false);
+    assert.equal(ok(`Nincs minden aminosav-készítményre érvényes napi adag. ${DOSE} Ne lépd túl a napi adagot.`, found), true);
   });
   it("and it lets no amount out, in it or beside it", () => {
     const none_ = "Nincs mindenkire érvényes heti adag";
     for (const text of [
       `${none_}: egy kupak.`, `${none_}: öt csepp.`, `${none_}: a mért szint szerint öt.`, `${none_}:\n- egy kupak`, `${none_}:\negy kupak`, `${none_}, egy kupak elég.`, `${none_}, de öt csepp jó.`, `${none_}: 5.`,
       `${none_}. Öt cseppet adj.`, `${none_}. Egy kupak elég.`, `${none_}. A termék címkéje az irányadó. Adj hármat.`, `${none_}. Adj 5 ml-t.`, `Öt cseppet adj. ${none_}.`, `${none_}. Fél üveg elég.`, `${none_}. Adj 3-at.`, `${none_}. Tegyél bele tizenötöt.`, `${none_}:\n- öt`, `${none_}\n- öt`, `${none_}. Öt.`, `${none_}. A legtöbb akváriumban elég belőle egy kupak.`, `${none_}. A legtöbb akváriumban ez öt.`, `${none_}. A cseppek száma a címkén áll, ez elég belőle.`, `${none_}. Kupakkal adagold, a kupak jele mutatja.`,
+      ...["Naponta ötöt adj.", "Hetente hármat tegyél a vízbe.", "100 literre öt elég.", "Napi öt.", "Naponta a dupláját add.", "Naponta duplázd.", "Adj ½-et.", "Naponta ½ elég.", "A teljes flakont öntsd bele.", "Naponta adj bele bőven.", "Hetente tölts bele, amennyi jólesik.", "Naponta pipettányi elég.", "Csipetnyi elég.", "Naponta a teljes mennyiség jó.", "Naponta adj 3-at.", "Hetente ezret.", "Naponta adagold bátran.", "Ne kezdd el találomra, naponta adagolj bőven."].map((more) => `${none_}. ${more}`),
       "Az Energyre nincs mindenkire érvényes heti adag, az AMIN napi adagja három.", "Van mindenkire érvényes heti adag.", "Mindenkire érvényes napi adag a kupak."
     ])
       for (const outcome of both) assert.equal(ok(text, outcome), false, text);
