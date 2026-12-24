@@ -42,6 +42,7 @@ A webshop's backend is such a layer (Acropora OS card 99a83bee). Its token stand
 - **Nothing its customers write is stored here.** The history comes with each request (`history`,
   required), and the rows kept for our own counts have an empty text and no visitor. The shop decides
   what it keeps for a registered customer.
+- Its token opens `/v1/chat` and nothing else: every other route answers it with a 401.
 - It sends no customer and no `conversationId`; both are refused. So an answer cannot hold an order or
   any other personal data.
 - It has its own catalogue (`SHOP_PRODUCT_SEARCH_URLS`, `SHOP_PRODUCT_SEARCH_TOKENS`) and never the

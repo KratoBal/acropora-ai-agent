@@ -88,7 +88,7 @@ const stockForCustomers = (value: unknown): unknown => {
   const stock = asObject(value);
   if (!stock) return null;
   const { quantity } = stock;
-  return { quantity: typeof quantity !== "number" ? null : quantity > 1 ? "több" : quantity, source: stock.source };
+  return { quantity: typeof quantity !== "number" ? null : quantity > 1 ? "több" : Math.max(0, quantity), source: stock.source };
 };
 
 /**

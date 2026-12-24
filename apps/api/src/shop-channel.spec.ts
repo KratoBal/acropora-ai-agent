@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, afterEach, before, describe, it } from "node:test";
 
 import { pino } from "pino";
@@ -74,6 +75,8 @@ const logger = pino({ level: "trace" }, { write: (text: string) => void logged.p
 
 let app: ReturnType<typeof buildApp>;
 let answer: () => Promise<unknown>;
+/** What the answer will be; `chat` sets the usual one back after each call. */
+let next: (() => Promise<unknown>) | undefined;
 
 before(async () => {
   Object.assign(process.env, {
@@ -107,7 +110,8 @@ afterEach(() => {
 
 async function chat(payload: Record<string, unknown>, headers: Record<string, string> = {}, hits: unknown[] = [AMIN]) {
   [rows, owners, asked, calls, logged] = [[], [], [], [], []];
-  answer = async () => ({ output_text: "A Fauna Marin AMIN 1000 ml ára 29 990 Ft." });
+  answer = next ?? (async () => ({ output_text: "A Fauna Marin AMIN 1000 ml ára 29 990 Ft." }));
+  next = undefined;
   globalThis.fetch = (async (url: string | URL, init: RequestInit) => {
     calls.push({ url: String(url), init });
     return new Response(JSON.stringify({ query: "", hits, totalMatched: hits.length, projectionVersion: 1 }), { status: 200 });
@@ -139,17 +143,41 @@ describe("a shop's customer asks", () => {
     assert.deepEqual(asked[0]!.input.map((row) => [row.role, row.content.includes(SECRET_WORD)]), [["user", true], ["assistant", true], ["user", true]]);
   });
 
-  it("a failed model call stores and logs no word either", async () => {
-    [rows, logged] = [[], []];
-    const pending = chat({ message: `Mennyibe kerül az AMIN? ${SECRET_WORD}`, history: [] });
-    answer = async () => {
-      throw new Error("provider down");
+  it("a provider that quotes the question in its error puts no word in the log either", async () => {
+    next = async () => {
+      throw Object.assign(new Error(`Invalid prompt: ${SECRET_WORD}`), { status: 400, code: "invalid_prompt" });
     };
-    const response = await pending;
+    const response = await chat({ message: `Mennyibe kerül az AMIN? ${SECRET_WORD}`, history: [] });
 
     assert.ok(response.statusCode >= 500);
     assert.deepEqual(rows, [{ role: "user", content: "" }]);
     assert.equal(logged.join("\n").includes(SECRET_WORD), false);
+    assert.match(logged.join("\n"), /"aiProviderError":\{"name":"Error","status":400,"code":"invalid_prompt"\}/);
+  });
+
+  it("the one rewrite of a stopped answer is stored and logged without its text too", async () => {
+    let call = 0;
+    next = async () => ({ output_text: ++call === 1 ? `Adagolj naponta 77 ml-t belőle, ${SECRET_WORD}!` : `Nézd meg a flakon címkéjét, ${SECRET_WORD}!` });
+    const response = await chat({ message: `Mennyit adagoljak az AMIN-ból? ${SECRET_WORD}`, history: [] });
+
+    assert.equal(asked.length, 2);
+    assert.equal(response.json().doseRewrite.outcome, "rewritten");
+    assert.match(response.json().answer, /Nézd meg a flakon címkéjét, ametisztkek!/);
+    assert.deepEqual(rows, [{ role: "user", content: "" }, { role: "assistant", content: "" }]);
+    assert.equal(logged.join("\n").includes(SECRET_WORD), false);
+    assert.match(logged.join("\n"), /a stopped answer: one rewrite/);
+  });
+
+  it("a page the customer named and the model repeats is only counted in the log", async () => {
+    process.env.AI_LINK_RULE = "enforce";
+    try {
+      next = async () => ({ output_text: `Láttad itt: https://${SECRET_WORD}.hu/akcio` });
+      await chat({ message: `A ${SECRET_WORD}.hu oldalon láttam`, history: [] });
+      assert.match(logged.join("\n"), /"linkGuard":\{"mode":"enforce","reason":"[^"]+","hosts":1\}/);
+      assert.equal(logged.join("\n").includes(SECRET_WORD), false);
+    } finally {
+      delete process.env.AI_LINK_RULE;
+    }
   });
 
   it("the catalogue is the shop's own OS, asked in the body, with the shop's own token", async () => {
@@ -202,6 +230,22 @@ describe("a shop's customer asks", () => {
       assert.deepEqual(rows.map((row) => row.content), ["", ""]);
     } finally {
       delete process.env.AI_CHAT_PREFILTER;
+    }
+  });
+});
+
+describe("what a shop's token opens", () => {
+  it("the chat, and no other route of the service, this one or a later one", async () => {
+    const source = readFileSync(new URL("../apps/api/src/app.ts", import.meta.url), "utf8");
+    const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)(?:<[^(]*>)?\(\s*"(\/v1\/[^"]+)"/g)].map(([, method, path]) => ({ method: method!.toUpperCase(), path: path! }));
+    assert.ok(routes.length >= 10, `only ${routes.length} routes were found`);
+    assert.ok(routes.some(({ method, path }) => method === "PUT" && path === "/v1/glossary"));
+    for (const { method, path } of routes.filter((route) => route.path !== "/v1/chat")) {
+      const url = path.replace(/:\w+/g, "6f1d0a2c-1b7e-4a3f-9c2d-8b5e4f7a1c30");
+      const as = (token: string) =>
+        app.inject({ method: method as "GET", url, headers: { authorization: `Bearer ${token}`, "x-client-key": "k", "content-type": "application/json" }, ...(method === "GET" ? {} : { payload: {} }) });
+      assert.equal((await as(SHOP)).statusCode, 401, `${method} ${path}`);
+      assert.notEqual((await as(OS)).statusCode, 401, `${method} ${path} as the OS`);
     }
   });
 });
@@ -297,8 +341,8 @@ describe("what a customer may see of the stock", () => {
   const seen = (stock: unknown) => (forCustomers({ ok: true, result: { hits: [{ ...AMIN, stock }] } }) as { result: { hits: { stock: unknown }[] } }).result.hits[0]!.stock;
   it("none and one are said, more is some, and unknown stays unknown", () => {
     assert.deepEqual(
-      [0, 1, 2, null].map((quantity) => seen({ quantity, source: "acropora" })),
-      [0, 1, "több", null].map((quantity) => ({ quantity, source: "acropora" }))
+      [-3, 0, 1, 2, null].map((quantity) => seen({ quantity, source: "acropora" })),
+      [0, 0, 1, "több", null].map((quantity) => ({ quantity, source: "acropora" }))
     );
     assert.equal(seen(null), null);
   });

@@ -650,7 +650,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
    */
   function tokenIsValid(authorization: string | undefined): boolean {
     // B43: one of the named tokens (API_ACCESS_TOKENS) or the legacy API_ACCESS_TOKEN; access-tokens.ts
-    return callerFor(authorization) !== null;
+    const caller = callerFor(authorization);
+    // A WEBSHOP'S TOKEN OPENS THE CHAT AND NOTHING ELSE (barracuda 80793): it lives in an application that faces the internet, and the other routes
+    // write the glossary everybody's answers are made under, or start other model calls. Refused here, so a route added later is closed to it by itself.
+    return caller !== null && !isShopCaller(caller.name);
   }
 
   /**
@@ -876,7 +879,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
     reply: FastifyReply,
     deadline: ChatDeadline
   ) {
-    if (!tokenIsValid(request.headers.authorization)) {
+    // the one route a webshop's token opens (`tokenIsValid` refuses it)
+    if (callerFor(request.headers.authorization) === null) {
       return reply.code(401).send({
         error: "unauthorized"
       });
@@ -1424,10 +1428,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
           { doseGuard: doseGuard.reason, rule: doseGuard.rule },
           "the answer stated a dose the catalogue does not hold; replaced"
         );
-      // The host only, never the URL (it may carry the customer's words).
+      // The host only, never the URL (it may carry the customer's words). For a shop only how many: a host can be the customer's own word too.
       if (linkGuard && !linkGuard.ok)
         request.log.warn(
-          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: linkGuard.hosts } },
+          { linkGuard: { mode: linkRule, reason: linkGuard.reason, hosts: shop ? linkGuard.hosts.length : linkGuard.hosts } },
           linkRule === "enforce"
             ? "the answer linked outside our domain; replaced"
             : "the answer linked outside our domain; logged, not replaced"
@@ -1563,12 +1567,14 @@ export function buildApp(dependencies: AppDependencies = {}) {
         return reply;
       }
       const failure = aiProviderFailure(error, Date.now() - askedAt);
+      const { message: providerMessage, ...providerError } = safeErrorSummary(error);
 
       // The error object is never handed to the logger: its shape belongs to
       // the provider, and a provider error can quote a key back at us.
       request.log.error(
         {
-          aiProviderError: safeErrorSummary(error),
+          // for a shop not even its message: it can quote the question, and nothing a shop's customer writes is kept (barracuda 80793)
+          aiProviderError: shop ? { name: error instanceof Error ? error.name : "unknown", ...providerError } : { message: providerMessage, ...providerError },
           aiProviderOutcome: failure.body.error,
           waitedMs: failure.body.waitedMs,
           timeoutMs: limits.timeoutMs
