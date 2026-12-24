@@ -699,6 +699,9 @@ describe("the products an answer is about", () => {
     assert.deepEqual(cards("Az Ultra Reef 140 ára 274 900 Ft."), []);
     assert.deepEqual(cards("Az Ultra Reef 190 ára 233 990 Ft."), [], "a model that was not found");
     assert.deepEqual(cards("A Tunze 140 ára 233 990 Ft."), [], "another maker");
+    const foods = [["AquaForest AF LPS Food 30g", 5100], ["Aquaforest Pure Food 30g -koralltáp", 4200], ["AquaForest Zoa Food 30g", 5990]] as const;
+    const ofFoods = (answer: string) => productsOfAnswer({ outcome: { ok: true, result: { hits: foods.map(([name, gross]) => ({ ...hit(name), price: { gross } })) } } }, answer).map(({ name }) => name);
+    assert.deepEqual(ofFoods("Az Aquaforest LPS Food 30 g szemcsés koralltáp bruttó ára **5 100 Ft**, és rendelhető a webshopunkban."), [foods[0][0]]);
     // packs: the size and the price have to be of one
     assert.deepEqual(cards("Az Aquaforest tengeri sója, 22 kg: 32 500 Ft."), [sea22]);
     assert.deepEqual(cards("Az Aquaforest tengeri sója, 10 kg: 32 500 Ft."), []);

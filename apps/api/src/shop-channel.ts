@@ -438,7 +438,8 @@ function saidByNameAndPrice(answer: string, products: readonly { name: string; g
     });
   });
   return told.flatMap(({ before, gross }) => {
-    const said = [...wordsAndNumbers(before)];
+    // the kind is said of many: "LPS Food 30 g szemcsés koralltáp" fitted "Pure Food 30g -koralltáp" as well, and the food had no card (the test shop, 2026-12-24)
+    const said = [...wordsAndNumbers(withoutKind(` ${plain(before)} `))];
     const numbers = said.filter((word) => /\d/.test(word));
     const fitting = products.flatMap((product) => {
       const own = wordsAndNumbers(product.name);
