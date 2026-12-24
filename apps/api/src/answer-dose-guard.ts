@@ -308,12 +308,14 @@ const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:
 const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
 /**
  * A PORTION OF FOOD is no dose: "A felnőtteknek általában napi 1–2 kis adag elég: annyit adj, amennyit rövid idő alatt maradéktalanul megesznek" (clownfish, 2026-12-24). It says what they
- * eat up, and every word of it is on this list: a product, a coral, a unit or a water volume is not.
+ * eat up, or it tells to feed or names the food ("Naponta kétszer etess kis adagot.", "Napi 1–2 kis adag eleség elég a halaknak.": acrobot 80897), and every word of it is on this
+ * list: a product, a coral, a unit or a water volume is not. "Napi 2 kis adag elég a halaknak." says none of these, and a medicine's dose would read the same.
  */
 const FEEDING =
-  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|(?:felnott|kifejlett)(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre)$/;
+  /^(?:az?|es|de|is|vagy|hogy|halak(?:nak|at)?|halnak|(?:felnott|kifejlett)(?:eknek|ek)?|fiatal(?:oknak|ok|abbaknak)?|oket|nekik|altalaban|napi|naponta|naponkent|egyszer|ketszer|haromszor|egy|ket|harom|kis|kisebb|adag(?:ot|ban|okban|okat)?|eleg|elegendo|annyi(?:t|val)?|csak|adj|adjal|adni|etesd|etess|etetni|amennyit|amit|rovid|ido|par|nehany|perc|percen|belul|alatt|maradektalanul|teljesen|gyorsan|egyszerre|inkabb|tobbszor|apro|ne|maradjon|(?:eleseg|eledel|haltap)(?:[eo]?t|b[eo]l)?|aljzat(?:on|ra)|aljan|vizben|(?:akvarium|medence)(?:ban|ben))$/;
 /** "megesznek", "elfogyasztanak" (stopped on 2026-12-24 with gpt-6.2-sol), "felfalnak". */
 const EATS_UP = /^(?:(?:meg|fel)esz(?:ik|nek|i)|(?:el)?fogyaszt(?:anak|jak|ja)|felfal(?:nak|jak|ja)?)$/;
+const FEEDS = /\b(?:etes[sd]|etetni|(?:eleseg|eledel|haltap)[a-z]*)\b/;
 const FISH = /\bhal(?:ak|aknak|nak|at|akat)?\b/;
 /** `answer`: corals eat too, so a portion that does not say it is the fish's is one only where no coral and no found product is spoken of (barracuda on #175). */
 function isFeeding(s: string, after: string, answer: string, names: readonly string[]): boolean {
@@ -321,7 +323,8 @@ function isFeeding(s: string, after: string, answer: string, names: readonly str
   const ofFood = (text: string) => (text.match(/[a-z]+/g) ?? []).every((word) => FEEDING.test(word) || EATS_UP.test(word)) && !/\d{2}/.test(text);
   const eatsUp = (text: string) => (text.match(/[a-z]+/g) ?? []).some((word) => EATS_UP.test(word));
   // "Kifejlett halaknak általában napi 1–2 kis adag elég; egyszerre csak annyit adj, amennyit ... elfogyasztanak": a semicolon parts them (acrobot 80716)
-  return ofFood(s) && (eatsUp(s) || (FISH.test(s) && eatsUp(after) && ofFood(after)));
+  // but feeding said in the next sentence is no word on this one: "A Cupramine gyógyszer. A halaknak napi 2 adag elég. Naponta kétszer etess." (barracuda on #185)
+  return ofFood(s) && (FEEDS.test(s) || eatsUp(s) || (FISH.test(s) && eatsUp(after) && ofFood(after)));
 }
 /**
  * ADVICE ABOUT DOSING WITH NO AMOUNT IN IT tells no dose: "más adag kell egy alacsony szint korrigálásához, mint a napi fogyás pótlásához" cost two of three good answers on calcium
