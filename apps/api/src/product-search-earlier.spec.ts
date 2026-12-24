@@ -86,6 +86,11 @@ describe("the search of a question that names no product", () => {
     assert.equal((await searchProductsForTurn("És mennyi az ára?", ["Van raktáron?", TUNZE], search)).fromEarlierQuestion, true);
   });
 
+  it("and so is a model that stands beside a count in the question between", async () => {
+    const { search } = catalogue({ [TUNZE]: hits("Tunze Turbelle Nanostream 6045 Áramoltató") });
+    assert.equal((await searchProductsForTurn("És raktáron van?", ["És a Tunze 6105 2 db mennyi?", TUNZE], search)).fromEarlierQuestion, false);
+  });
+
   it("the dose guard gets the earlier product's name, not its dose", async () => {
     const amin = { productId: "a", name: "Fauna Marin AMIN 250ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] };
     const outcome: ProductSearchOutcome = { ok: true, result: { hits: [amin] } };
@@ -100,6 +105,7 @@ describe("can the question only be about the found product", () => {
   const energy = ["Aquaforest Energy 50ml"];
   const salt = ["Aquaforest Reef Salt – Tengeri só 22 kg (vödör)"];
   const amin = ["Fauna Marin AMIN 250ml"];
+  const aqua = ["Aqua Medic Reef Life System Coral A 250 ml"];
   for (const [question, names] of [
     [PRICE, tunze],
     ["Van raktáron?", tunze],
@@ -112,7 +118,12 @@ describe("can the question only be about the found product", () => {
     ["És a Reef Salt készlete?", salt],
     ["A 22 kg-os mennyi?", salt],
     ["Jó egy 200 literes akváriumhoz?", salt],
-    ["És hogyan adagoljam 300 l vízhez?", amin]
+    ["És hogyan adagoljam 300 l vízhez?", amin],
+    ["Jó az 500 literes tengeri medencénkhez?", salt],
+    ["Jó az akváriumomba?", salt],
+    ["5 000 Ft alatt van? És 5.000 Ft alatt?", tunze],
+    ["És a Reeffel mennyi?", salt],
+    ["Köszönöm, és mennyiért adjátok?", tunze]
   ] as const)
     it(`yes: ${question}`, () => assert.equal(asksOnlyAbout(question, names), true));
   for (const [question, names] of [
@@ -134,6 +145,26 @@ describe("can the question only be about the found product", () => {
     ["És a 250 ml-es?", energy],
     ["És a 10 kg-os?", salt],
     ["És a nagyobb kiszerelés?", energy],
+    // a model or a pack beside a count or a price is not part of that number
+    ["És a Tunze 6105 2 db mennyi?", tunze],
+    ["És a 6105 db ára?", tunze],
+    ["És a 6105 5000 Ft alatt van?", tunze],
+    ["És a 6105 200 Ft?", tunze],
+    ["És a 250 500 Ft?", energy],
+    ["És a 250 10 000 Ft alatt van?", energy],
+    // the word between the litres and the tank is a product
+    ["És az 1 literes balling rendszerhez mennyi?", energy],
+    ["És az 1 literes kalkwasser akváriumhoz mennyi?", energy],
+    // a thing whose name begins with the water or the tank
+    ["És a vízteszthez mennyi?", energy],
+    ["És a medencefűtőhöz?", energy],
+    ["És az akváriumfűtőhöz van?", tunze],
+    ["És a 100 literes akváriumfűtőhöz?", tunze],
+    // another brand that begins like this one
+    ["És az Aquael mennyi?", aqua],
+    ["És az AquaEl raktáron van?", aqua],
+    // three letters with an ending are too often another word
+    ["És a próba?", ["Hydros Control Pro"]],
     // the tank as a thing to buy
     ["És a 200 literes akvárium mennyibe kerül?", salt],
     ["és egy akvárium?", salt],

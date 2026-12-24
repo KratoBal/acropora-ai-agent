@@ -31,7 +31,7 @@ const QUESTION_WORDS = new Set(
   belole hozza alatt felett folott korul
   kb korulbelul nagyjabol hozzavetoleg hozzavetolegesen saccra tippre tipp egy eleg pontos pontosan becsles becslest becslesre becsuld becsulje becsulni saccold
   ar ara arat aron arak araval arabol arrol arra netto brutto afa afaval afas ft forint forintba forintban huf penz penzbe osszeg osszesen
-  keszlet keszleten keszlete keszletet keszletrol raktar raktaron raktarban raktarrol elerheto kaphato kapok kaphatok nalatok nalunk onoknel tartotok tartjatok
+  keszlet keszleten keszlete keszletet keszletrol raktar raktaron raktarban raktarrol elerheto kaphato kapok kaphatok nalatok nalunk onoknel tartotok tartjatok adjatok arultok aruljatok
   rendelheto rendelhetek rendelhetem rendelni rendeles rendelesre megrendelheto megrendelni rendelnem megrendelnem vehetek vehetem venni vennek vennem megvenni megveheto vasarolhato
   bolt boltban uzlet uzletben uzletetekben webshop webshopban weboldalon szallitas szallitasa szallitassal szallitjatok szallitani atveheto atvehetem atvetel
   darab darabja darabot darabbol darabonkent db akcio akcios akcioban kedvezmeny kedvezmenyes kedvezmennyel termek termeket termeknek termekbol
@@ -40,11 +40,21 @@ const QUESTION_WORDS = new Set(
     .filter(Boolean)
 );
 
-/** A counted thing or money is no size of another pack ("10 darab", "5000 Ft"), and neither is the water it goes into: litres only with the tank's or the water's word. */
+/**
+ * A counted thing or money is no size of another pack ("10 darab", "5000 Ft"), and neither is the water it goes into: litres only with the tank's or the water's
+ * word. EACH OF THESE TAKES A NUMBER OR A WORD AWAY UNREAD, so each is as narrow as the thing it stands for (barracuda, #165): in "a 6105 2 db" and "a 6105 5000 Ft"
+ * the first number is a model, in "1 literes balling rendszerhez" the word between is a product, and "vízteszthez", "medencefűtőhöz" are things to buy.
+ */
+const TANK = "(?:akvarium|medence|rendszer|viz)(?:[aeo]?m|[ue]?nk|[aeo]?k)?";
 const NO_SIZE = [
-  /(?<![a-z0-9.,])\d+(?:[ .,]\d+)*\s*(?:db|darab|ft|huf|forint)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
-  /(?<![a-z0-9.,])\d+(?:[.,]\d+)?\s*(?:l|liter|literes)\s+(?:[a-z]+\s+)?(?:akvarium|medence|rendszer|viz)[a-z]*(?:hoz|hez|ba|be|ban|ben|nak|nek|nal|nel|ra|re)(?![a-z])/g,
-  /(?<![a-z])(?:akvarium|medence|medencem|rendszer|viz)[a-z]*(?:hoz|hez|ba|be)(?![a-z])/g
+  /(?<![a-z0-9.,])\d{1,3}\s*(?:db|darab)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
+  // a space inside the number only before "000": "a 250 500 Ft" may be the 250 ml one for 500 Ft
+  /(?<![a-z0-9.,])(?:\d{1,3}(?:\.\d{3})+|\d{1,3} 000|\d+)\s*(?:ft|huf|forint)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
+  new RegExp(
+    `(?<![a-z0-9.,])\\d+(?:[.,]\\d+)?\\s*(?:l|liter|literes)\\s+(?:(?:nano|kis|kicsi|nagy|nagyobb|kisebb|tengeri|tengervizes|sosvizi|sosvizes|korallos|sajat|meglevo)\\s+)?${TANK}(?:hoz|hez|ba|be|ban|ben|nak|nek|nal|nel|ra|re)(?![a-z])`,
+    "g"
+  ),
+  new RegExp(`(?<![a-z])${TANK}(?:hoz|hez|ba|be)(?![a-z])`, "g")
 ];
 const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** "50ml" and "50 ml" are the same size; "6045-ös" and "kg-os" are the word with an ending. */
@@ -54,10 +64,16 @@ const wordsOf = (text: string): string[] =>
     .replace(/(\d)(?=[a-z])/g, "$1 ")
     .split(/[^a-z0-9]+/)
     .filter((word) => word !== "");
-const ENDING = /^(?:[aeou]?[tsk]|[ae]|[a-z]?(?:al|el)|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|tol|ert|ja|je|[aeou]?nk|[aeou]?m)$/;
-/** The name's own word, or with an ending: "Energyből", "Energyt". A longer word that only begins like it ("Reefer" after "Reef") is another one. */
+const ENDING = /^(?:[aeou]?[tsk]|[ae]|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|tol|ert|ja|je|[aeou]?nk|[aeou]?m)$/;
+/** The name's own word, or with an ending: "Energyből", "Energyt". A longer word that only begins like it ("Reefer" after "Reef") is another one, and so are three letters with an ending ("próba" after "Pro"). */
 const isWordOf = (name: readonly string[], word: string): boolean =>
-  name.some((own) => word === own || (/^[a-z]{3,}$/.test(own) && word.startsWith(own) && ENDING.test(word.slice(own.length))));
+  name.some((own) => {
+    if (word === own) return true;
+    if (!/^[a-z]{4,}$/.test(own) || !word.startsWith(own)) return false;
+    const ending = word.slice(own.length);
+    // "Reeffel" doubles the name's last letter; "Aquael" does not, and is another brand
+    return ENDING.test(ending) || ending === `${own.at(-1)}al` || ending === `${own.at(-1)}el`;
+  });
 
 /** Can the question only be about the found product? `names`: the hits; the name's words it uses all have to stand in ONE of them. */
 export function asksOnlyAbout(question: string, names: readonly string[]): boolean {
