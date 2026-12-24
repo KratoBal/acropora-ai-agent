@@ -255,16 +255,25 @@ describe("the search of a question that names no product", () => {
       const out = (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn)).ok;
       for (const text of [
         DOSE, "A Fauna Marin AMIN adagja naponta 0,5 ml 100 literre.", "Az AMIN-ból naponta 0,5 ml kell 100 literre.", "A Fauna Marin AMIN 1000ml adagolása: 0,5 ml / 100 liter / nap.",
-        "Naponta 0,5 ml 100 literre.", "A gyártó ajánlása szerint naponta 0,5 ml 100 literre.", "**Fauna Marin AMIN**\n- Adagolás: naponta 0,5 ml 100 literre", "Szia! Az AMIN adagja naponta 0,5 ml 100 L vízre.",
+        "Az Amin adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja:\n- naponta 0,5 ml 100 literre", "A Fauna Marin AMIN jó választás. A gyártó szerint naponta 0,5 ml 100 literre.", "**Fauna Marin AMIN**\n- Adagolás: naponta 0,5 ml 100 literre", "Szia! Az AMIN adagja naponta 0,5 ml 100 L vízre.",
         "Az Aquaforest Energy adagját nem tudom. Az AMIN adagja naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), true, text);
       for (const text of [
         "Az Aquaforest Energy adagja naponta 0,5 ml 100 literre.", "A Red Sea Reef Energy adagja naponta 0,5 ml 100 literre.", "Az AMIN és az Energy adagja naponta 0,5 ml 100 literre.",
         "Aquaforest Energy:\n- naponta 0,5 ml 100 literre", "Az Aquaforest Energy is jó. Az adagja naponta 0,5 ml 100 literre.",
+        // without the product's own name, or with another one in small letters (barracuda on #170)
+        "Naponta 0,5 ml 100 literre.", "A gyártó (Fauna Marin) ajánlása: naponta 0,5 ml 100 literre.", "Az aquaforest energy adagja naponta 0,5 ml 100 literre.", "A magnézium adagja naponta 0,5 ml 100 literre.",
+        "A ballingból naponta 0,5 ml 100 literre.", "**Aquaforest Energy**\nSPS koralltáp.\nAdagolás: naponta 0,5 ml 100 literre.", "Az AMIN jó. Az energy is jó. Az adagja naponta 0,5 ml 100 literre.", "Az AMIN és az Aquaforest Energy is jó. Az adagja naponta 0,5 ml 100 literre.",
         "A kalkwasser adagja naponta 0,5 ml 100 literre.", "A másik adagja naponta 0,5 ml 100 literre.", "Mindkettőből naponta 0,5 ml 100 literre."
       ])
         assert.equal(out(text), false, text);
+    });
+    it("goes out for a product whose name has no telling word", async () => {
+      const name = "Fauna Marin Red M 500ml - alga elleni szer", question = "Mennyibe kerül a Fauna Marin Red M 500ml?";
+      const { turn } = await ask(ASKS, found(), [question], { [question]: found([name, FIXED]) });
+      const out = (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn)).ok;
+      assert.deepEqual([out("A Red M adagja naponta 0,5 ml 100 literre."), out("A Fauna Marin adagja naponta 0,5 ml 100 literre.")], [true, false]);
     });
     it("counts the packs of one product as one, and a pack without facts takes nothing away", async () => {
       const line = "Milyen kiszerelésben van a Fauna Marin AMIN?";
@@ -497,7 +506,7 @@ describe("what the model is handed for a follow-up question", () => {
   it("the earlier product's confirmed dose: the model is told to say it, and it goes out; unconfirmed, neither", async () => {
     const fact = (field: string, value: string) => ({ field, value, source: "MANUFACTURER_PAGE" });
     const product: ProductSearchOutcome = { ok: true, result: { hits: [{ name: "Tunze Turbelle Nanostream 6045 Áramoltató", knowledge: [fact("dosingMode", "FIXED"), fact("dosing", "0.5 ml/100 L/day")] }] } };
-    const output = "Naponta 0,5 ml 100 literre.";
+    const output = "A Tunze Nanostream adagja naponta 0,5 ml 100 literre.";
     const confirmed = await ask("És hogyan adagoljam?", { product, output });
     assert.deepEqual([confirmed.instructions.includes(EARLIER_DOSE_RULE), confirmed.answer], [true, output]);
     const unconfirmed = await ask("És hogyan adagoljam?", { output });

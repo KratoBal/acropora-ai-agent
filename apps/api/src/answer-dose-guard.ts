@@ -1,4 +1,4 @@
-import { namesProduct, speaksOnlyOf } from "./product-name-words.js";
+import { namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -278,7 +278,9 @@ const WHOLE_PACK = new RegExp(`\\b(?:${QUANTITY_WORD}|\\d+)\\s+${PACK}\\b(?! (?:
 const PER_WATER = new RegExp(`${NUM}\\s*(?:l|liter)-?(?:re|hez|enkent)\\b`);
 const givesAPack = (s: string) =>
   (PART_OF_A_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s) || DOSING_VERB.test(s) || HOW_MUCH.test(s) || timedOrPerVolume(s))) ||
-  (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s));
+  (WHOLE_PACK.test(s) && (PER_WATER.test(s) || AQUARIUM_TARGET.test(s)) && !/\b(?:eleg\w*|kitart\w*|futja|jo|valo)\b/.test(s) &&
+    // "Önts két flakont az akváriumba, két hétig tart" gives it all the same
+    (DOSING_VERB.test(s) || !/\b(?:szol|ad ki|tart)\b/.test(s)));
 const givesAnAmount = (s: string, amounts: number) => amounts > 0 && (DOSING_VERB.test(s.replace(/\badagolo\w*/g, " ")) || AQUARIUM_TARGET.test(s.replace(/\brendszerben\b/g, " ")) || RATE.test(s));
 
 /**
@@ -646,10 +648,13 @@ export function guardAnswerDoses(
           f.volume === num(volumes[0]![1]!) &&
           f.period === periods[0]
       );
-    // the earlier product's dose: nobody else may be named with it, in its sentence or in the one that leads to it
-    const about = [raw, ...(onlyFor?.some((name) => namesProduct(raw, name)) ? [] : [all[index - 1] ?? ""])];
-    if (matches && onlyFor !== null && !about.every((text) => speaksOnlyOf(text, onlyFor)))
-      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+    // the earlier product's dose: it has to be named in the sentence or in the one that leads to it, and nobody else may be
+    if (matches && onlyFor !== null) {
+      const lead = all[index - 1] ?? "";
+      const about = saysAnyOf(raw, onlyFor) ? [raw] : saysAnyOf(lead, onlyFor) ? [raw, lead] : [];
+      if (about.length === 0 || !about.every((text) => speaksOnlyOf(text, onlyFor)))
+        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+    }
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
   }

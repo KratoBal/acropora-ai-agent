@@ -199,7 +199,7 @@ const NO_EARLIER_DOSE = "- Adagot ebből a blokkból ne mondj: a termék címké
 /** In its place, when the question asks the dose of the one product asked about before (`TurnSearch.dose`; acrobot 80353). */
 export const EARLIER_DOSE_RULE = [
   "- A mostani kérdés a korábban kérdezett termék ADAGOLÁSÁRÓL szól, és a gyártó adagja a",
-  "  blokkban áll. Ezt mondd meg egy mondatban, a termék nevével, változatlanul: mennyi, hány",
+  "  blokkban áll. Ezt mondd meg egy mondatban, a termék nevével (a kiszerelés nélkül), változatlanul: mennyi, hány",
   "  liter vízhez, milyen gyakran. Ne számold át más vízmennyiségre, és más adagot ne mondj."
 ].join("\n");
 

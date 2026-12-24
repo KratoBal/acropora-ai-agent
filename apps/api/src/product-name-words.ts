@@ -57,6 +57,26 @@ export function namesProduct(sentence: string, name: string): boolean {
   });
 }
 
+/** Null when nothing is left: "ARKA - 2 x 10 ml" has only its maker before the dash. */
+function wordsButTheMakers(text: string): string[] | null {
+  const words = (text.match(/\p{L}{2,}/gu) ?? []).map(fold).filter((word) => !MAKERS.has(word) && !DOSE_SENTENCE_WORDS.has(word));
+  return words.length > 0 ? words : null;
+}
+
+/**
+ * Does the sentence say one of these products, in any case ("Az Amin adagja")? The maker's name is not enough. A name without a telling word ("Red M") is said by any word of
+ * it that is not the maker's, or its dose could never go out (158 products; barracuda on #170); a word every dose sentence has ("ml") says nothing.
+ */
+export function saysAnyOf(sentence: string, names: readonly string[]): boolean {
+  const said = (sentence.match(/[\p{L}\d]+/gu) ?? []).map(fold);
+  return names.some((name) => {
+    const { telling, capitals } = tellingWords(name);
+    const own = [...telling, ...capitals];
+    const words = own.length > 0 ? own : wordsButTheMakers(name.split(" - ")[0]!) ?? wordsButTheMakers(name) ?? [];
+    return words.some((word) => said.some((one) => isFormOf(word, one)));
+  });
+}
+
 /** What may stand with a capital, or beside a dose, without being another product's name. */
 const DOSE_SENTENCE_WORDS = new Set(
   `a az ez ezt ezek ennek ebbol ebben igen tehat igy itt akkor ha es de
@@ -74,6 +94,7 @@ const ANOTHER = /(?<![a-z])(?:masik\w*|tobbi\w*|mindket\w*|mindharom\w*|mindegyi
 /**
  * MAY A DOSE THAT IS KNOWN FOR ONE PRODUCT ONLY STAND IN THIS SENTENCE (acrobot 80427: the wrong product's dose is the dearest mistake)? Every word with a capital has to be
  * the product's own (any word of its name) or on the list above, so another product stops it without anybody knowing its name. A capital we do not know is a refusal too many.
+ * It does not see another product in small letters, so the guard asks for `saysAnyOf` as well; "az AMIN és az energy adagja" is what the two together still let out.
  */
 export function speaksOnlyOf(sentence: string, names: readonly string[]): boolean {
   if (ANOTHER.test(fold(sentence))) return false;

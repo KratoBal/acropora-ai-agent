@@ -210,7 +210,7 @@ describe("what the model is told about the catalogue", () => {
 
   it("the earlier product's dose is told to be said only when the turn allows it, and then not that it may not be", () => {
     const told = productContextInstructions(withHits, true, undefined, true).replace(/\s+/g, " ");
-    assert.match(told, /ADAGOLÁSÁRÓL szól[^.]*a blokkban áll\. Ezt mondd meg egy mondatban, a termék nevével, változatlanul[^.]*\. Ne számold át/);
+    assert.match(told, /ADAGOLÁSÁRÓL szól[^.]*a blokkban áll\. Ezt mondd meg egy mondatban, a termék nevével \(a kiszerelés nélkül\), változatlanul[^.]*\. Ne számold át/);
     assert.doesNotMatch(told, /Adagot ebből a blokkból ne mondj/);
     const not = productContextInstructions(withHits, true);
     assert.match(not, /Adagot ebből a blokkból ne mondj/);
