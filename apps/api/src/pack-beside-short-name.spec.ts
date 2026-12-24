@@ -80,6 +80,79 @@ describe("a pack size beside the short part of a name", () => {
   });
 });
 
+describe("a dose in grams or kilos", () => {
+  const FOOD = found("Aquaforest LPS Food 30g", "Aquaforest Reef Salt - Tengeri só 22kg (vödör)");
+  it("is stopped beside a time, a verb that gives it, or the water, with a price and without (acrobot 81097)", () => {
+    for (const answer of [
+      "Aquaforest LPS Food 30 g minden hajnalban, ára 4 700 Ft.",
+      "Aquaforest LPS Food 30g este, ára 4 700 Ft.",
+      "Szórj Aquaforest LPS Food 30 g a korallok fölé, ára 4 700 Ft.",
+      "30 g minden hajnalban.",
+      "Adj 30 g-ot belőle.",
+      "Szórj be 5 gramm port.",
+      "Vízcserénként 5 g elég.",
+      "Az 5 g mehet a vízbe.",
+      "Etetéskor 2 g jut egy korallra.",
+      "Egyszer 5 g elég.",
+      "A 30 g-os adagot este kapják.",
+      "Szombaton 1 kg.",
+      "Oldj fel 5 g port.",
+      "Hajnalban oldj fel 5 g sót.",
+      // through the pack and through the salt (barracuda on #192)
+      "Szórj be egy 5 g-os tasakot a vízbe.",
+      "Az 5 g-os tasak mehet az akváriumba.",
+      "Adj este egy 30 g-os tasakot.",
+      "Oldj fel 3 kg sót és 5 g jódport ozmózisvízben.",
+      "Keverj 3 kg sót és 20 g aminosavat.",
+      "Keverj 5 g sót a haleleséghez.",
+      "Az 5 g az adag.",
+      "Használj 5 g-ot.",
+      "5 g/etetés.",
+      "Adj öt gramm port este.",
+      "Adj fél grammot belőle.",
+      "Adj 2 dkg port este.",
+      "Adj 50 mg port este.",
+      "Este 50 mg elég.",
+      "Oldj fel 5 g só alakú jódot.",
+      "Oldj fel literenként 5 g só alakú jódot.",
+      "Literenként 5 g granulátum kell.",
+      "Literenként adj 50 mg port.",
+      "Tegyél be 15 kg élőkövet, és adj hozzá 5 g port."
+    ])
+      assert.equal(passes(answer, FOOD), false, answer);
+  });
+  it("beside the dose the catalogue gives, too", () => {
+    const amin = { ok: true as const, result: { hits: [{ name: "Fauna Marin AMIN 1000ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }], totalMatched: 1 } };
+    assert.ok(guardAnswerDoses("A Fauna Marin AMIN adagja naponta 0,5 ml 100 literre.", amin).ok);
+    for (const more of ["50 mg port", "2 dkg port", "egy kilo port"])
+      assert.equal(guardAnswerDoses(`A Fauna Marin AMIN adagja naponta 0,5 ml 100 literre, és adj hozzá ${more}.`, amin).ok, false, more);
+  });
+  it("and what is sold by the gram, or is salt water, goes out", () => {
+    for (const answer of [
+      "Az Aquaforest LPS Food 30 g ára 4 700 Ft, és rendelhető.",
+      "- **Aquaforest LPS Food 30g** – **4 700 Ft**. Por alakú eleség LPS korallokhoz.",
+      "Az Aquaforest LPS Food 30 g ajánlott LPS korallokhoz, ára 4 700 Ft.",
+      "Az Aquaforest Reef Salt 22 kg egyszerűen kikeverhető, ára 32 500 Ft.",
+      "A 22 kg-os, vödrös Aquaforest Reef Salt bruttó ára 32 500 Ft.",
+      "A 22 kg-os vödör szombaton is átvehető.",
+      "Oldj fel 3,5 kg tengeri sót 100 liter ozmózisvízben, és mérd meg a sótartalmat.",
+      // what a beginner asks (barracuda on #192)
+      "Literenként 35 g só kell.",
+      "Literenként kb. 35-38 g tengeri só kell.",
+      "300 literhez 30 kg élőkő kell, ezt a homok előtt tedd be.",
+      "35 g tengeri sót oldj fel literenként.",
+      "A magnézium este 1350 mg/l volt.",
+      "A tengervízben literenként kb. 1350 mg magnézium van.",
+      "Vízcserénél 20 literhez kb. 0,7 kg só kell.",
+      "Vízcseréhez oldj fel 3,5 kg tengeri sót 100 liter vízben.",
+      "Keverj ki 100 liter vizet 3,5 kg tengeri sóval.",
+      "20 kg homokot önts az akvárium aljára.",
+      "10 kg élőkövet tegyél a medencébe."
+    ])
+      assert.ok(passes(answer, FOOD), answer);
+  });
+});
+
 /** 22 times: the doubled work of barracuda's find is over two seconds there, so a return of it fails and does not hang the run (the whole name would). */
 describe("a name said over and over", () => {
   it("does not hold the thread", () => {
