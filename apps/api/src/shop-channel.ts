@@ -487,7 +487,12 @@ export function productsOfAnswer({ outcome, asked }: Pick<TurnSearch, "outcome" 
   // "Neptunian Cube - fehér" and "- fekete" have one short name: the one told in full is meant (barracuda on #186)
   const bySize = saidByTheirSize(answer, products.map(({ name }) => name));
   // and of "Reef Salt - Tengeri só 5kg" and "- Tengeri só 25kg" the one whose size it says
-  const isTold = ({ name }: { name: string }) => says(plain(name)) || bySize.includes(name);
+  // "Neptune Systems Trident reagens" is the start of "Trident reagens szett", not the device "Neptune Systems Trident"
+  const isInFull = (own: string) => {
+    const goesOn = products.flatMap(({ name }) => (plain(name).startsWith(`${own} `) ? [`${own} ${plain(name).slice(own.length + 1).split(" ")[0]!}`] : []));
+    return goesOn.reduce((rest, other) => rest.replaceAll(` ${other} `, " | "), text).includes(` ${own} `);
+  };
+  const isTold = ({ name }: { name: string }) => isInFull(plain(name)) || bySize.includes(name);
   // A short name that begins another found name too ("Ocean Nutrition Spirulina Flakes" in three packs, "Red Sea" before "NO3:PO4-X") tells neither (acrobot 81076),
   // but "a ReefDoser EVO és az EVO 3" says both: the longer one stands there by its own name too
   const isShared = ({ name }: { name: string }) =>

@@ -714,6 +714,10 @@ describe("the products an answer is about", () => {
     // a short name that begins several found names tells none of them
     const flakes = ["Ocean Nutrition Spirulina Flakes - lemezes tengeri haleledel 34gr", "Ocean Nutrition Spirulina Flakes - lemezes tengeri haleledel 71gr"];
     assert.deepEqual(of(flakes, "- **Ocean Nutrition Spirulina Flakes — 2 800 Ft:** jó."), []);
+    const trident = ["Neptune Systems Trident", "Neptune Systems Trident reagens szett (2 havi adag)"];
+    assert.deepEqual(of(trident, "- **Neptune Systems Trident reagens — 32 500 Ft:** jó."), []);
+    assert.deepEqual(of(trident, "A Neptune Systems Trident ára 335 000 Ft."), [trident[0]]);
+    assert.deepEqual(of(trident, "A Neptune Systems Trident reagens szett (2 havi adag) a Neptune Systems Trident készülékhez való."), trident);
     const sea = ["Red Sea - NO3:PO4-X nitrát-foszfát kontroll 5000ml", "Red Sea Coral Pro Salt 20kg dobozos"];
     assert.deepEqual(of(sea, "- **Red Sea Coral Salt 20 kg — 38 000 Ft:** jó."), []);
   });
