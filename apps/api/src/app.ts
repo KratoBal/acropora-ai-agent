@@ -114,7 +114,7 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
-import { outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
+import { mayAskADose, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
 import { searchProducts } from "./product-search.js";
 import {
   parseShopRequest,
@@ -142,7 +142,7 @@ import {
 import { safeErrorSummary } from "./redact.js";
 import { wholeAnswer } from "./answer-length.js";
 import { CHAT_REASONING_EFFORT_ENV, chatModel, reasoningOf, tokenDetails } from "./chat-model.js";
-import { DOSE_GUARD_FALLBACK, DOSE_WHICH_PRODUCT, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
+import { DOSE_GUARD_FALLBACK, DOSE_WHICH_PRODUCT, withoutDoseSentences, withoutDoseTalk, answerSize } from "./answer-dose-guard.js";
 import {
   DOSE_REWRITE_FIRST_CALL_AT_MOST_MS,
   DOSE_REWRITE_TIMEOUT_MS,
@@ -1356,13 +1356,24 @@ export function buildApp(dependencies: AppDependencies = {}) {
         leftOut: doseTalkLeftOut,
         result: doseGuard
       } = withoutDoseTalk(wholeText, outcomeForDoseGuard(turnSearch));
+      // A shop's customer who asked for no dose keeps the answer without the sentence that told one.
+      const mayDropDoses = isShop && whatItNames(message) === "product" && !mayAskADose(message);
+      const dropDoses = (text: string, keepsProducts: boolean): boolean => {
+        const kept = mayDropDoses ? withoutDoseSentences(text, outcomeForDoseGuard(turnSearch), keepsProducts) : null;
+        if (kept === null) return false;
+        modelText = kept.answer;
+        doseTalkLeftOut = kept.leftOut;
+        doseGuard = { ok: true, doseStatements: 0 };
+        return true;
+      };
+      if (!doseGuard.ok) dropDoses(wholeText, true);
       // ONE REWRITE FOR A STOPPED ANSWER (`dose-rewrite.ts`): the same guard reads it from the beginning.
       const firstDoseGuard = doseGuard;
       let doseRewrite: { rule: string; outcome: DoseRewriteOutcome } | null = null;
       let rewriteUsage: MessageUsage | undefined;
       let rewriteAnswer: unknown;
       let rewriteMs = 0;
-      if (!firstDoseGuard.ok && !deadline.expired()) {
+      if (!doseGuard.ok && !firstDoseGuard.ok && !deadline.expired()) {
         const rule = firstDoseGuard.rule;
         const rewriteStartedAt = Date.now();
         let outcome: DoseRewriteOutcome = "slow";
@@ -1387,19 +1398,20 @@ export function buildApp(dependencies: AppDependencies = {}) {
               modelText = read.answer;
               doseTalkLeftOut = read.leftOut;
               doseGuard = read.result;
-            }
+            } else if (outcome === "stopped" && dropDoses(whole, false)) outcome = "rewritten";
           } catch {
             outcome = "failed";
           }
         if (outcome !== "slow") rewriteMs = Date.now() - rewriteStartedAt;
         doseRewrite = { rule, outcome };
+        if (!doseGuard.ok) dropDoses(wholeText, false);
         // the fact and its end, never a sentence
         request.log.info(
           { doseRewrite: { rule, outcome, ms: Date.now() - rewriteStartedAt } },
           "a stopped answer: one rewrite"
         );
       }
-      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence about the dose, without an amount, was left out");
+      if (doseTalkLeftOut > 0) request.log.info({ doseTalkLeftOut }, "a sentence with a dose, or about one, was left out");
       const doseUnreviewed = doseGuard.ok && doseGuard.doseStatements > 0 ? unreviewedDoses(productSearch) : [];
       if (doseUnreviewed.length > 0) request.log.info({ doseUnreviewed }, "the answer tells a dose that no colleague has reviewed yet");
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`

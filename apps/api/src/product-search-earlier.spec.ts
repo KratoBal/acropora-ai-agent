@@ -202,6 +202,15 @@ describe("the search of a question that names no product", () => {
         const { search } = catalogue({ [SALT]: many(...salts), "Aquaforest Reef Salt Tengeri só": { ok: true, result: { hits: [{ ...pack, knowledge: [{ field: "dosing", value: "1 g/1 L" }] }] } } });
         assert.deepEqual((await searchProductsForTurn(ASKS_25, [SALT], search)).outcome, { ok: true, result: { hits: [pack] } });
       });
+      it("the same size again is the same question: what it found, without a dose (murena, \"22kg\", 2026-12-24)", async () => {
+        const facts = { knowledge: [{ field: "dosing", value: "1 g/1 L" }] };
+        const other = "Aquaforest Sea Salt - Tengeri só 25kg";
+        for (const asks of ["22kg", "És a 22 kg-os?"]) {
+          const { asked, search } = catalogue({ [SALT]: { ok: true, result: { hits: [...salts, other].map((name) => ({ name, ...facts })) } } });
+          assert.deepEqual(await searchProductsForTurn(asks, [SALT], search), { outcome: { ok: true, result: { hits: salts.map((name) => ({ name })) } }, fromEarlierQuestion: false });
+          assert.equal(asked.length, 2);
+        }
+      });
       it("a plus is not chosen for them, and no pack at all is said so", async () => {
         assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("plus").search), unclear);
         assert.deepEqual(await searchProductsForTurn(ASKS_25, [SALT], both("none").search), { ...unclear, noPack: "missing" });

@@ -860,21 +860,71 @@ export function withoutDoseTalk(answer: string, outcome: ProductSearchOutcome): 
   let text = answer;
   let result = first;
   for (let leftOut = 1; leftOut <= LEFT_OUT_AT_MOST && !result.ok; leftOut++) {
-    // "nap.** Ezt az adagot ...": the mark that closes the bold before it stays
-    const found = text.indexOf(result.sentence);
-    const closing = (text.slice(0, Math.max(found, 0)).split("**").length % 2 === 0 && /^\*\*\s*/.exec(result.sentence)?.[0]) || "";
-    const at = found + closing.length;
-    const sentence = result.sentence.slice(closing.length);
-    if (found < 0 || !isDoseTalk(sentence)) break;
-    const lineStart = text.lastIndexOf("\n", at) + 1;
-    const rest = text.slice(at + sentence.length).replace(/^[.!?;:)*_"\u201d]+/, "");
-    // the sentence holds its own list mark; only an indent may stand before it
-    const head = text.slice(0, text.slice(lineStart, at).trim() === "" ? lineStart : at);
-    const after = rest.replace(/^[ \t]+/, "");
-    // a line that held nothing else goes whole
-    text = (head + (head === "" || head.endsWith("\n") ? after.replace(/^\n/, "") : after)).replace(/\n{3,}/g, "\n\n").trim();
+    const shorter = leaveOut(text, result.sentence, isDoseTalk);
+    if (shorter === null) break;
+    text = shorter;
     result = guardAnswerDoses(text, outcome);
     if (result.ok && result.doseStatements > 0) return { answer: text, leftOut, result };
   }
   return { answer, leftOut: 0, result: first };
+}
+
+/** The text without this sentence of it; null when it is not found as it stands, or may not be left out. */
+function leaveOut(text: string, refused: string, may: (sentence: string) => boolean): string | null {
+  // "nap.** Ezt az adagot ...": the mark that closes the bold before it stays
+  const found = text.indexOf(refused);
+  const closing = (text.slice(0, Math.max(found, 0)).split("**").length % 2 === 0 && /^\*\*\s*/.exec(refused)?.[0]) || "";
+  const at = found + closing.length;
+  const sentence = refused.slice(closing.length);
+  if (found < 0 || !may(sentence)) return null;
+  const lineStart = text.lastIndexOf("\n", at) + 1;
+  const rest = text.slice(at + sentence.length).replace(/^[.!?;:)*_"\u201d]+/, "");
+  // the sentence holds its own list mark; only an indent may stand before it
+  const head = text.slice(0, text.slice(lineStart, at).trim() === "" ? lineStart : at);
+  const after = rest.replace(/^[ \t]+/, "");
+  // a line that held nothing else goes whole
+  return (head + (head === "" || head.endsWith("\n") ? after.replace(/^\n/, "") : after)).replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * WHAT A DOSE SENTENCE IS MADE OF, and nothing else (barracuda on #187): a list of warning words let nine conditions go in silence, "korallok nélküli akváriumban" and "a rákok
+ * belehalnak" among them, while the product stayed recommended. So every word is on this list or in the name of the product it says; a word we do not know is a condition.
+ */
+const DOSE_ONLY =
+  /^(?:\d+|az?|es|vagy|illetve|ez|ebbol|belole|hozza|naponta|hetente|napi|heti|naponkent|hetenkent|nap|het|reggel|este|egyszer|csepp\w*|ml|t|bol|et|ot|at|liter\w*|l|re|hez|enkent|netto|akvarium\w*|viz\w*|tengerviz\w*|adj\w*|adagol\w*|adag\w*|tegy\w*|kell|eleg|ajanlott|javasolt|gyarto\w*|szerint|ajanlas\w*|altalaban|kb|korulbelul)$/;
+function tellsOnlyADose(sentence: string, names: readonly string[]): boolean {
+  const own = new Set(names.filter((name) => saysAnyOf(sentence, [name])).flatMap((name) => fold(name).match(/[a-z0-9]+/g) ?? []));
+  return (fold(sentence).match(/[a-z0-9]+/g) ?? []).every((word) => DOSE_ONLY.test(word) || own.has(word));
+}
+/** An amount in words, or a word that points at one: "Egy kupak is elég.", "Kezdd a felével.", "Nálad ez kettő lenne." The guard lets them stand alone, and they lived beside the dose that is gone. */
+const POINTS_AT_A_DOSE =
+  /\b(?:csepp\w*|kupak\w*|fele(?:t|vel|re)?|fel adag\w*|harmad\w*|negyed\w*|dupla\w*|duplaz\w*|ketszer\w*|haromszor\w*|ugyanenny\w*|ugyanann\w*|ennel|ennyi\w*|annyi\w*|ez(?=\s+(?:egy|ket|har|neg|ot|hat|het|nyolc|kilenc|tiz)\w*)|reggel|este|naponta|hetente|napi|heti)\b/;
+/** "**Adagolás:**" over nothing. */
+const EMPTY_DOSE_HEADING = /^[ \t]*(?:[-*][ \t]+)?[*_]{0,2}[^\n.!?:]{0,30}adagol[^\n.!?:]{0,20}:[*_]{0,2}[ \t]*(?:\n(?=\s*\n|\s*$)|$)/gimu;
+
+/**
+ * A RECOMMENDATION IS NOT LOST TO A DOSE IN IT (acrobot 80964): "Ajánlj egy másik aminosav tápot korallokhoz." got "a pontos adagolást most nem tudom megadni", because one
+ * sentence told how much of the food to give. For a question that asks for no dose, the caller may leave out the refused sentences instead of the whole answer.
+ *
+ * NO DOSE LEAVES BY THIS: what remains is read by the guard from the beginning, and it may hold no dose at all, not even a confirmed one, as the sentence left out may have been
+ * its condition, and no word that points at one. A sentence that says anything but a dose is not left out (barracuda on #168, #187): then the whole answer goes, as before. `keepsProducts`: every found product the answer spoke of is still
+ * spoken of; without it one is enough.
+ */
+export function withoutDoseSentences(answer: string, outcome: ProductSearchOutcome, keepsProducts: boolean): { answer: string; leftOut: number } | null {
+  const names = hitNamesOf(outcome);
+  const spokenOf = (text: string) => names.filter((name) => saysAnyOf(text, [name]));
+  const before = spokenOf(answer).length;
+  let text = answer;
+  for (let leftOut = 1; leftOut <= LEFT_OUT_AT_MOST; leftOut++) {
+    const refused = guardAnswerDoses(text, outcome);
+    if (refused.ok) return null;
+    const shorter = leaveOut(text, refused.sentence, (sentence) => tellsOnlyADose(sentence, names));
+    if (shorter === null) return null;
+    text = shorter.replace(EMPTY_DOSE_HEADING, "").trim();
+    const result = guardAnswerDoses(text, outcome);
+    if (!result.ok) continue;
+    const after = spokenOf(text).length;
+    return result.doseStatements === 0 && !POINTS_AT_A_DOSE.test(fold(text)) && after > 0 && (!keepsProducts || after === before) ? { answer: text, leftOut } : null;
+  }
+  return null;
 }
