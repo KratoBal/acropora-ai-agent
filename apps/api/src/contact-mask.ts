@@ -24,7 +24,11 @@ export const MASK_CONTACTS_ENV = "AI_CHAT_MASK_CONTACTS";
 export const maskContactsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
   env[MASK_CONTACTS_ENV] !== "false";
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+/**
+ * Any letter on both sides of the "@", not only the English ones: "kovács@example.hu" used to leave "ková" in the text, and an address
+ * at "kovács.hu" was not masked at all (barracuda, #160). `\p{M}`: an accent stored as a character of its own.
+ */
+const EMAIL = /[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.[A-Za-z]{2,}/gu;
 
 /** The separators a person puts inside a telephone number. */
 const SEP = String.raw`[\s.\-/()]*`;
@@ -71,7 +75,7 @@ export interface FoundContact {
  * never logged: the caller may log the channel only.
  */
 export function findContact(text: string): FoundContact | null {
-  const email = new RegExp(EMAIL.source).exec(text);
+  const email = new RegExp(EMAIL.source, "u").exec(text);
   const phone = new RegExp(PHONE.source).exec(text);
   const candidates: Array<{ index: number; contact: FoundContact }> = [];
   if (email)
