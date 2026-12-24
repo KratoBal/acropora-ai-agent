@@ -691,7 +691,7 @@ describe("the products an answer is about", () => {
     ])
       assert.deepEqual(
         cards(`- **${one} 233 990 Ft.** Megadott tartomány: 100–400 liter.\n- **${two} 122 000 Ft**, rendelhető.\n- **${three} 274 900 Ft.** Tartomány: 200–500 liter.`),
-        [u140, akula160, sk200],
+        [u140, sk200, akula160],
         one
       );
     assert.deepEqual(cards("Az Ultra Reef 160 ára 299 990 Ft."), [], "two skimmers of 160");
@@ -717,7 +717,7 @@ describe("the products an answer is about", () => {
     const trident = ["Neptune Systems Trident", "Neptune Systems Trident reagens szett (2 havi adag)"];
     assert.deepEqual(of(trident, "- **Neptune Systems Trident reagens — 32 500 Ft:** jó."), []);
     assert.deepEqual(of(trident, "A Neptune Systems Trident ára 335 000 Ft."), [trident[0]]);
-    assert.deepEqual(of(trident, "A Neptune Systems Trident reagens szett (2 havi adag) a Neptune Systems Trident készülékhez való."), trident);
+    assert.deepEqual(of(trident, "A Neptune Systems Trident reagens szett (2 havi adag) a Neptune Systems Trident készülékhez való."), [trident[1], trident[0]]);
     const sea = ["Red Sea - NO3:PO4-X nitrát-foszfát kontroll 5000ml", "Red Sea Coral Pro Salt 20kg dobozos"];
     assert.deepEqual(of(sea, "- **Red Sea Coral Salt 20 kg — 38 000 Ft:** jó."), []);
   });
@@ -760,7 +760,7 @@ describe("the products an answer is about", () => {
       ["Az Aquaforest AF Amino Mix 50 ml-es és a Fauna Marin Min S is jó.", [amino[1]]],
       ["Az Aquaforest AF Amino Mix 50 ml, Fauna Marin Min S 100 ml.", [amino[1], mins[0]]],
       ["Az Aquaforest AF Amino Mix 50 ml-es, Fauna Marin Min S 100 ml-es.", [amino[1], mins[0]]],
-      ["A 100 ml-es Fauna Marin Min S 8 700 Ft, az 50 ml-es Aquaforest AF Amino Mix 8 500 Ft.", [amino[1], mins[0]]]
+      ["A 100 ml-es Fauna Marin Min S 8 700 Ft, az 50 ml-es Aquaforest AF Amino Mix 8 500 Ft.", [mins[0], amino[1]]]
     ] as const)
       assert.deepEqual(of([...amino, min50, mins[0]!], answer), cards, answer);
     const rx = ["Blue Life Flatworm Rx 30ml - laposféreg elleni szer", "Blue Life - Coral Curry koralltáp 8g", "Blue life - Aiptasia Rx 15ml - üvegrózsa elleni szer"];
@@ -768,7 +768,7 @@ describe("the products an answer is about", () => {
     // the three foods of the test AI's answer (2026-12-24): as many cards as products
     const foods = ["Blue Life - Coral Curry koralltáp 8g", "Polyp Lab - Reef Roids 37 g - prémium koralltáp", "Polyp Lab - Reef Roids 75 g - prémium koralltáp", "Aquaforest Growth Boost 35g -koralltáp"];
     for (const curry of ["Blue Life Coral Curry koralltáp 8 g", "Blue Life Coral Curry 8 g"])
-      assert.deepEqual(of(foods, `- **Polyp Lab Reef Roids 37 g – 13 000 Ft:** planktonkeverék.\n- **${curry} – 5 000 Ft:** por.\n- **Aquaforest Growth Boost 35 g – 4 100 Ft:** dúsított koralltáp.`), [foods[0], foods[1], foods[3]], curry);
+      assert.deepEqual(of(foods, `- **Polyp Lab Reef Roids 37 g – 13 000 Ft:** planktonkeverék.\n- **${curry} – 5 000 Ft:** por.\n- **Aquaforest Growth Boost 35 g – 4 100 Ft:** dúsított koralltáp.`), [foods[1], foods[0], foods[3]], curry);
     const free = ["Maxspect Nano-Tech Phosphree 250 ml -foszfátmegkötő", "Maxspect Jump Skimmer SK 200 lehabzó"];
     assert.deepEqual(of(free, "- **Maxspect Nano-Tech Phosphree 250 ml – 9 000 Ft:** golyók."), [free[0]]);
     // a maker and the kind name no product
@@ -796,7 +796,7 @@ describe("the products an answer is about", () => {
     assert.deepEqual(of(cubes, "A Neptunian Cube fehér és fekete színben van."), [cubes[0]]);
     const dosers = ["Aqua Medic ReefDoser EVO - 1 csatornás", "Aqua Medic ReefDoser EVO 3 - 3 csatornás"];
     assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 ára 90 000 Ft."), [dosers[1]]);
-    assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 drágább, mint az Aqua Medic ReefDoser EVO ."), dosers);
+    assert.deepEqual(of(dosers, "Az Aqua Medic ReefDoser EVO 3 drágább, mint az Aqua Medic ReefDoser EVO ."), [dosers[1], dosers[0]]);
     // the name fits two: neither, unless the customer asked about them (acrobot 81076)
     assert.deepEqual(of(cubes, "A Neptunian Cube két színben van."), []);
     assert.deepEqual(of(cubes, "A Neptunian Cube két színben van.", cubes), cubes);
