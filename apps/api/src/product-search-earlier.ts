@@ -16,53 +16,70 @@ export const EARLIER_QUESTIONS = 3;
 /** An extra, not the answer itself: shorter than the first search's own limit, so that three slow ones do not eat the model's time. */
 export const EARLIER_SEARCH_TIMEOUT_MS = 3_000;
 
-const wordsOf = (text: string): string[] =>
-  text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    // "50ml" and "50 ml" are the same size
-    .replace(/(\d)(?=\p{L})/gu, "$1 ")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "");
-
-/** The same word, whatever its ending: "Energyből" and "Energy", "6045-ös" and "6045". */
-const sameWord = (a: string, b: string): boolean => {
-  const [short, long] = [a.toLowerCase(), b.toLowerCase()].sort((x, y) => x.length - y.length) as [string, string];
-  return short === long || (short.length >= 3 && !/\d$/.test(short) && long.startsWith(short));
-};
-
 /**
- * What carries a mark of a name and is none: a number that counts or measures ("10 darab", "5000 Ft", "200 literes"), a water value ("KH 7", "NO3"), and the
- * hobby's own abbreviations. A pack's size is NOT here: "és a 10 kg-os?" asks about another product than the 22 kg one.
+ * WHAT MAY STAND IN A FOLLOW-UP QUESTION (barracuda on #165; acrobot 80144): the words people ask a price, a stock, an order or a dosage with, and nothing
+ * else but the found product's own name. A first version looked for the marks of ANOTHER name (a digit, a capital inside the sentence), and what it did not
+ * see got the earlier product's price: "és a hydra?", "Vectra ára?", "És az 1 literes?". Turned round, an unknown word means no block, and the worst case is
+ * that the customer is asked which product they mean. So a word goes on this list only if it can never name a product or its kind: "akvárium" as a thing to
+ * buy, "nagyobb", "másik", "helyette" and "olcsóbb" are left out on purpose.
  */
-const NO_NAME = [
-  /(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?\s*(?:db|darab\w*|ft|huf|forint\w*|eur\w*|nap\w*|het\w*|honap\w*|ora\w*|l|liter\w*)(?!\p{L})/giu,
-  /(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?\s*%/gu,
-  /(?<![\p{L}\p{N}])(?:kh|gh|ph|ca|mg|no2|no3|po4)(?:\W{0,3}\d+(?:[.,]\d+)?)?(?![\p{L}\p{N}])/giu,
-  /(?<![\p{L}\p{N}])(?:SPS|LPS|LED|ATO|RO|HUF|EUR)(?![\p{L}\p{N}])/gu
+const QUESTION_WORDS = new Set(
+  `a az es is s de ha hogy vagy meg akkor most ma jelenleg mar csak esetleg talan ez ezt ezek ezeket ennek ebbol erre errol ehhez ezzel azt annak abbol arra arrol ahhoz
+  mi mit milyen mennyi mennyit mennyibe mennyiert mennyire mennyien hany hanyat mikor hogyan hogy hol miert van vannak volt lesz lenne lehet lehetne nincs nincsenek nem igen ugye
+  kell kellene kerul kerulne keruli tudok tudom tudod tudja tudna tudnatok tudtok tudni szeretnem szeretnek erdekel erdekelne mondd mondja mondjatok mondana megmondana irja segits segitsen
+  koszi koszonom kosz kerem kerlek legyen szives jo rendben ok oke szia hello udv
+  belole hozza alatt felett folott korul
+  kb korulbelul nagyjabol hozzavetoleg hozzavetolegesen saccra tippre tipp egy eleg pontos pontosan becsles becslest becslesre becsuld becsulje becsulni saccold
+  ar ara arat aron arak araval arabol arrol arra netto brutto afa afaval afas ft forint forintba forintban huf penz penzbe osszeg osszesen
+  keszlet keszleten keszlete keszletet keszletrol raktar raktaron raktarban raktarrol elerheto kaphato kapok kaphatok nalatok nalunk onoknel tartotok tartjatok
+  rendelheto rendelhetek rendelhetem rendelni rendeles rendelesre megrendelheto megrendelni rendelnem megrendelnem vehetek vehetem venni vennek vennem megvenni megveheto vasarolhato
+  bolt boltban uzlet uzletben uzletetekben webshop webshopban weboldalon szallitas szallitasa szallitassal szallitjatok szallitani atveheto atvehetem atvetel
+  darab darabja darabot darabbol darabonkent db akcio akcios akcioban kedvezmeny kedvezmenyes kedvezmennyel termek termeket termeknek termekbol
+  adagolas adagolasa adagolasat adagoljam adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznalni hasznalhatom naponta hetente`
+    .split(/\s+/)
+    .filter(Boolean)
+);
+
+/** A counted thing or money is no size of another pack ("10 darab", "5000 Ft"), and neither is the water it goes into: litres only with the tank's or the water's word. */
+const NO_SIZE = [
+  /(?<![a-z0-9.,])\d+(?:[ .,]\d+)*\s*(?:db|darab|ft|huf|forint)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
+  /(?<![a-z0-9.,])\d+(?:[.,]\d+)?\s*(?:l|liter|literes)\s+(?:[a-z]+\s+)?(?:akvarium|medence|rendszer|viz)[a-z]*(?:hoz|hez|ba|be|ban|ben|nak|nek|nal|nel|ra|re)(?![a-z])/g,
+  /(?<![a-z])(?:akvarium|medence|medencem|rendszer|viz)[a-z]*(?:hoz|hez|ba|be)(?![a-z])/g
 ];
+const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** "50ml" and "50 ml" are the same size; "6045-ös" and "kg-os" are the word with an ending. */
+const wordsOf = (text: string): string[] =>
+  fold(text)
+    .replace(/(?<=[a-z0-9])-(?:[aeou]?s|[aeou]?t|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|ert)(?![a-z0-9])/g, "")
+    .replace(/(\d)(?=[a-z])/g, "$1 ")
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== "");
+const ENDING = /^(?:[aeou]?[tsk]|[ae]|[a-z]?(?:al|el)|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|tol|ert|ja|je|[aeou]?nk|[aeou]?m)$/;
+/** The name's own word, or with an ending: "Energyből", "Energyt". A longer word that only begins like it ("Reefer" after "Reef") is another one. */
+const isWordOf = (name: readonly string[], word: string): boolean =>
+  name.some((own) => word === own || (/^[a-z]{3,}$/.test(own) && word.startsWith(own) && ENDING.test(word.slice(own.length))));
 
-/**
- * DOES THE QUESTION NAME SOMETHING THE EARLIER ONE DID NOT ("És a Tunze 6105?" after the 6045)? That is the dangerous case: the product is not in the
- * catalogue, and the block of the earlier one would lend it a price. Read off two marks a name carries: a word with a digit in it, and a capital letter
- * inside a sentence. A name written small ("és a red sea só?") is not caught here; for that the block itself says whose data it holds.
- */
-export function namesAnotherProduct(question: string, known: string): boolean {
-  const knownWords = wordsOf(known);
-  const plain = NO_NAME.reduce(
-    (text, pattern) => text.replace(pattern, " "),
-    question.normalize("NFD").replace(/\p{M}/gu, "")
-  );
-  const marks = plain
-    .split(/(?<=[.!?])\s+|\n+/)
-    .flatMap((sentence) => wordsOf(sentence).filter((word, index) => /\d/.test(word) || (index > 0 && /^\p{Lu}/u.test(word))));
-  return marks.some((mark) => !knownWords.some((word) => sameWord(mark, word)));
+/** Can the question only be about the found product? `names`: the hits; the name's words it uses all have to stand in ONE of them. */
+export function asksOnlyAbout(question: string, names: readonly string[]): boolean {
+  const plain = NO_SIZE.reduce((text, pattern) => text.replace(pattern, " "), fold(question));
+  const unknown = wordsOf(plain).filter((word) => !QUESTION_WORDS.has(word));
+  return unknown.length === 0 || names.some((name) => unknown.every((word) => isWordOf(wordsOf(name), word)));
 }
 
-const hitNames = (outcome: ProductSearchOutcome): string => {
+const hitNames = (outcome: ProductSearchOutcome): string[] => {
   const hits = outcome.ok ? (outcome.result as { hits?: unknown })?.hits : null;
-  return Array.isArray(hits) ? hits.map((hit) => String((hit as { name?: unknown })?.name ?? "")).join(" ") : "";
+  return Array.isArray(hits) ? hits.map((hit) => String((hit as { name?: unknown })?.name ?? "")).filter((name) => name !== "") : [];
 };
+
+/**
+ * WHAT THE DOSE GUARD MAY COMPARE WITH. A dose fact of an EARLIER question's product would let the same dose out for the product asked about now ("És hogyan
+ * adagoljam a kalkwassert?" after the AMIN), so then the guard gets the products without their facts and every dose is refused. The names stay: they tell it
+ * that the "50 ml" of a price sentence is the pack's size.
+ */
+export function outcomeForDoseGuard({ outcome, fromEarlierQuestion }: TurnSearch): ProductSearchOutcome {
+  if (!fromEarlierQuestion || !outcome.ok) return outcome;
+  return { ok: true, result: { hits: hitNames(outcome).map((name) => ({ name })) } };
+}
 
 export interface TurnSearch {
   outcome: ProductSearchOutcome;
@@ -78,11 +95,17 @@ export async function searchProductsForTurn(
 ): Promise<TurnSearch> {
   const outcome = await search({ query: message });
   if (classifyProductContext(outcome) !== "empty") return { outcome, fromEarlierQuestion: false };
+  // this question and every one passed over on the way back: a product named between the two is the one they ask about now
+  const after = [message];
   for (const question of earlier.slice(0, EARLIER_QUESTIONS)) {
     const found = await search({ query: question }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
     const state = classifyProductContext(found);
-    if (state === "empty") continue;
-    if (state !== "hits" || namesAnotherProduct(message, `${question} ${hitNames(found)}`)) break;
+    if (state === "empty") {
+      after.push(question);
+      continue;
+    }
+    const names = hitNames(found);
+    if (state !== "hits" || !after.every((asked) => asksOnlyAbout(asked, names))) break;
     return { outcome: found, fromEarlierQuestion: true };
   }
   return { outcome, fromEarlierQuestion: false };

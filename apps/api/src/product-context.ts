@@ -172,7 +172,10 @@ export const EARLIER_QUESTION_RULES = [
   "  nincs adatunk: mondd ki, hogy arra nem találtunk terméket, és kérd a pontos nevét. A",
   "  blokkban álló árat, készletet és adagot ilyenkor ne mondd, hasonlításnak vagy",
   "  becslésnek sem.",
-  "- Ha a blokkból árat, készletet vagy adagot mondasz, ugyanabban a mondatban nevezd meg",
+  "- Ha a vásárló a két kérdés között másik termékre tért át, a mostani kérdése arra",
+  "  vonatkozik, és erre a blokk szintén nem használható.",
+  "- Adagot ebből a blokkból ne mondj: a termék címkéjére vagy a kollégánkra hivatkozz.",
+  "- Ha a blokkból árat vagy készletet mondasz, ugyanabban a mondatban nevezd meg",
   "  a terméket a blokkban álló nevén.",
   "- Ha a mostani kérdés nem termékről szól, a blokkot ne hozd szóba."
 ].join("\n");

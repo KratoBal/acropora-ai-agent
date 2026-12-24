@@ -113,7 +113,7 @@ import {
   researchSummaryInstructions
 } from "./research-draft.js";
 import { CONTACT_PLACEHOLDER, maskContacts, maskContactsEnabled } from "./contact-mask.js";
-import { searchProductsForTurn } from "./product-search-earlier.js";
+import { outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
 import { classifyRequest, type RecentTurn } from "./request-prefilter.js";
 import {
   PREFILTER_MODEL_LABEL,
@@ -1236,7 +1236,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
       // 85c38ab1): every dose statement must be a FIXED dose of a hit; else the
       // customer gets the label-or-colleague sentence. The reason is logged,
       // the model's sentence is not (it may quote the customer).
-      const doseGuard = guardAnswerDoses(response.output_text ?? "", productSearch);
+      const doseGuard = guardAnswerDoses(
+        response.output_text ?? "",
+        outcomeForDoseGuard({ outcome: productSearch, fromEarlierQuestion })
+      );
       // NO EXTERNAL LINK BY DEFAULT (card 9d060f5c), behind AI_LINK_RULE: `off`
       // runs nothing; `log` reports and leaves the answer; `enforce` replaces it.
       // Read on the model's own text, so a dose fallback does not hide a link.

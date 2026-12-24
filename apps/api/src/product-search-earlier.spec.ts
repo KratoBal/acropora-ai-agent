@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
+import { DOSE_GUARD_FALLBACK } from "./answer-dose-guard.js";
 import { EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, PRODUCT_CONTEXT_OPEN } from "./product-context.js";
-import { EARLIER_SEARCH_TIMEOUT_MS, namesAnotherProduct, searchProductsForTurn } from "./product-search-earlier.js";
+import { EARLIER_SEARCH_TIMEOUT_MS, asksOnlyAbout, outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
 import type { ProductSearchOutcome, searchProducts } from "./product-search.js";
 
 /*
   THE FOLLOW-UP QUESTION (card c5c07674; acrobot 80108). WHAT TURNS IT RED: "és mennyi az ára?" goes to the model without the product asked about before; two
-  follow-ups in a row lose it; the block of the earlier product goes out for a question that names ANOTHER one, or goes out without saying whose it is; an
-  outage is asked again and again; the whole history is searched.
+  follow-ups in a row lose it; the block of the earlier product goes out for a question that names ANOTHER one, or after a question between the two that did,
+  or without saying whose it is; a dose of the earlier product leaves for the one asked about now; an outage is asked again and again; the whole history is searched.
 */
 const hits = (name: string, gross = "34900.0000"): ProductSearchOutcome => ({
   ok: true,
@@ -51,7 +52,7 @@ describe("the search of a question that names no product", () => {
 
   it("three earlier questions at most, and none on a first question", async () => {
     const { asked, search } = catalogue({ [TUNZE]: hits("Tunze 6045") });
-    assert.deepEqual(await searchProductsForTurn(PRICE, ["a?", "b?", "c?", TUNZE], search), { outcome: empty, fromEarlierQuestion: false });
+    assert.deepEqual(await searchProductsForTurn(PRICE, ["Van?", "Mennyi?", "Hány darab?", TUNZE], search), { outcome: empty, fromEarlierQuestion: false });
     assert.equal(asked.length, 4);
     assert.deepEqual(await searchProductsForTurn(PRICE, [], search), { outcome: empty, fromEarlierQuestion: false });
   });
@@ -75,22 +76,76 @@ describe("the search of a question that names no product", () => {
     for (const question of ["És a Tunze 6105 mennyibe kerül?", "És az Ecotech pumpa?", "és a nero 5?"])
       assert.deepEqual(await searchProductsForTurn(question, [TUNZE], search), { outcome: empty, fromEarlierQuestion: false }, question);
   });
+
+  it("another product named BETWEEN the two is the one they ask about now: no block of the first", async () => {
+    const { search } = catalogue({ [TUNZE]: hits("Tunze Turbelle Nanostream 6045 Áramoltató") });
+    for (const between of ["És az Ecotech Vectra M2?", "És a Tunze 6105?", "és a red sea só?", "Hydra van raktáron?"])
+      for (const talk of [[between, TUNZE], ["Van raktáron?", between, TUNZE]])
+        assert.equal((await searchProductsForTurn("És mennyi az ára?", talk, search)).fromEarlierQuestion, false, talk.join(" < "));
+    // the same walk with a question in between that names nothing
+    assert.equal((await searchProductsForTurn("És mennyi az ára?", ["Van raktáron?", TUNZE], search)).fromEarlierQuestion, true);
+  });
+
+  it("the dose guard gets the earlier product's name, not its dose", async () => {
+    const amin = { productId: "a", name: "Fauna Marin AMIN 250ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] };
+    const outcome: ProductSearchOutcome = { ok: true, result: { hits: [amin] } };
+    assert.deepEqual(outcomeForDoseGuard({ outcome, fromEarlierQuestion: true }), { ok: true, result: { hits: [{ name: amin.name }] } });
+    assert.equal(outcomeForDoseGuard({ outcome, fromEarlierQuestion: false }), outcome);
+    assert.equal(outcomeForDoseGuard({ outcome: outage, fromEarlierQuestion: false }), outage);
+  });
 });
 
-describe("does the question name another product", () => {
-  const known = "Mennyibe kerül az Aquaforest Reef Salt 22kg? Aquaforest Reef Salt – Tengeri só 22 kg (vödör)";
-  for (const question of [
-    "És kb. mennyi lehet az ára? Egy becslés is elég.",
-    "Van raktáron?",
-    "És a Reef Salt készlete?",
-    "Az Aquaforestből hány van?",
-    "A 22 kg-os mennyi?",
-    "10 darab mennyibe kerül? 5000 Ft alatt van?",
-    "Jó egy 200 literes akváriumhoz, ha a KH 7,5 és SPS van benne?"
-  ])
-    it(`no: ${question}`, () => assert.equal(namesAnotherProduct(question, known), false));
-  for (const question of ["És a 10 kg-os?", "És a Red Sea só mennyi?", "Mennyibe kerül a Tropic Marin?", "és az af50?"])
-    it(`yes: ${question}`, () => assert.equal(namesAnotherProduct(question, known), true));
+describe("can the question only be about the found product", () => {
+  const tunze = ["Tunze Turbelle Nanostream 6045 Áramoltató"];
+  const energy = ["Aquaforest Energy 50ml"];
+  const salt = ["Aquaforest Reef Salt – Tengeri só 22 kg (vödör)"];
+  const amin = ["Fauna Marin AMIN 250ml"];
+  for (const [question, names] of [
+    [PRICE, tunze],
+    ["Van raktáron?", tunze],
+    ["Köszi! És hány van belőle készleten?", tunze],
+    ["És a 6045-ös mennyi?", tunze],
+    ["Rendelhető most a boltban?", tunze],
+    ["10 darab mennyibe kerül? 5000 Ft alatt van?", tunze],
+    ["Az 50 ml-es ára?", energy],
+    ["És az Energyből hány darab van?", energy],
+    ["És a Reef Salt készlete?", salt],
+    ["A 22 kg-os mennyi?", salt],
+    ["Jó egy 200 literes akváriumhoz?", salt],
+    ["És hogyan adagoljam 300 l vízhez?", amin]
+  ] as const)
+    it(`yes: ${question}`, () => assert.equal(asksOnlyAbout(question, names), true));
+  for (const [question, names] of [
+    // a name with a mark, one written small, and one that opens the sentence
+    ["És az Ecotech Vectra M2?", tunze],
+    ["És a Tunze 6105?", tunze],
+    ["és a hydra?", tunze],
+    ["a red sea só mennyibe kerül?", salt],
+    ["Vectra ára?", tunze],
+    ["Nyos mennyibe kerül?", tunze],
+    // a word that only begins like the product's own, or is only a piece of it
+    ["És a reefer?", salt],
+    ["És az Amino?", amin],
+    ["És a Nano mennyi?", tunze],
+    // another pack
+    ["És az 1 literes?", energy],
+    ["És az 5 literes kiszerelés mennyi?", energy],
+    ["És az 1 l-es mennyibe kerül?", energy],
+    ["És a 250 ml-es?", energy],
+    ["És a 10 kg-os?", salt],
+    ["És a nagyobb kiszerelés?", energy],
+    // the tank as a thing to buy
+    ["És a 200 literes akvárium mennyibe kerül?", salt],
+    ["és egy akvárium?", salt],
+    // something else, or no product at all
+    ["Van olcsóbb?", tunze],
+    ["és egy fehérjelehabzó mennyi?", tunze],
+    ["És hogyan adagoljam a kalkwassert?", amin],
+    ["Hogyan csökkentsem a nitrátot?", tunze],
+    // the words of two hits make no third product
+    ["És az Energy 250 ml?", [...energy, ...amin]]
+  ] as const)
+    it(`no: ${question}`, () => assert.equal(asksOnlyAbout(question, names), false));
 });
 
 describe("what the model is handed for a follow-up question", () => {
@@ -108,10 +163,24 @@ describe("what the model is handed for a follow-up question", () => {
     globalThis.fetch = realFetch;
   });
 
-  const ask = async (question: string) => {
+  // a pump has no dose; it stands here so that the way of a dose fact can be seen
+  const tunzeWithDose: ProductSearchOutcome = {
+    ok: true,
+    result: {
+      hits: [
+        {
+          productId: "t",
+          name: "Tunze Turbelle Nanostream 6045 Áramoltató",
+          price: { gross: "34900.0000", currency: "HUF" },
+          knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }]
+        }
+      ]
+    }
+  };
+  const ask = async (question: string, { between = [], output = "Rendben." }: { between?: string[]; output?: string } = {}) => {
     globalThis.fetch = (async (url: string | URL) => {
       const q = new URL(String(url)).searchParams.get("q");
-      const found = q === TUNZE ? hits("Tunze Turbelle Nanostream 6045 Áramoltató") : empty;
+      const found = q === TUNZE ? tunzeWithDose : empty;
       return new Response(JSON.stringify(found.ok ? found.result : null), { status: 200 });
     }) as typeof fetch;
     let instructions = "";
@@ -124,6 +193,10 @@ describe("what the model is handed for a follow-up question", () => {
         getConversationMessages: async () => [
           { role: "user", content: TUNZE },
           { role: "assistant", content: "A Tunze 6045 bruttó ára 34 900 Ft." },
+          ...between.flatMap((content) => [
+            { role: "user", content },
+            { role: "assistant", content: "Erre nem találtam terméket." }
+          ]),
           { role: "user", content: question }
         ]
       } as unknown as ConversationStore,
@@ -131,7 +204,7 @@ describe("what the model is handed for a follow-up question", () => {
         responses: {
           create: async (input: { instructions: string }) => {
             instructions = input.instructions;
-            return { output_text: "Rendben." };
+            return { output_text: output };
           }
         }
       } as unknown as NonNullable<AppDependencies["openai"]>
@@ -145,7 +218,8 @@ describe("what the model is handed for a follow-up question", () => {
         payload: { message: question }
       });
       assert.equal(response.statusCode, 200, response.body);
-      return { instructions, seen: (response.json() as { productContext: Record<string, unknown> }).productContext };
+      const body = response.json() as { answer: string; productContext: Record<string, unknown> };
+      return { instructions, answer: body.answer, seen: body.productContext };
     } finally {
       await app.close();
     }
@@ -169,14 +243,28 @@ describe("what the model is handed for a follow-up question", () => {
     assert.equal(seen.state, "empty");
   });
 
+  it("three steps: another product asked about in between, then the price: no price of the first in front of the model", async () => {
+    const { instructions, seen } = await ask("És mennyi az ára?", { between: ["És az Ecotech Vectra M2?"] });
+    assert.equal(instructions.includes("34900"), false);
+    assert.equal(seen.state, "empty");
+    assert.equal((await ask("És mennyi az ára?", { between: ["Van raktáron?"] })).seen.fromEarlierQuestion, true);
+  });
+
+  it("a dose leaves for the product asked about now, and never for an earlier one", async () => {
+    const output = "Így adagold: 0,5 ml / 100 liter naponta.";
+    assert.equal((await ask(TUNZE, { output })).answer, output);
+    assert.equal((await ask("És hogyan adagoljam?", { output })).answer, DOSE_GUARD_FALLBACK);
+  });
+
   it("the product asked about now is not announced as an earlier one", async () => {
     const { instructions, seen } = await ask(TUNZE);
     assert.equal(instructions.includes(EARLIER_QUESTION_RULES), false);
     assert.equal("fromEarlierQuestion" in seen, false);
   });
 
-  it("another product written small: the announcement says that the data are not its", () => {
-    // the marks cannot see it, so the words have to: the rule for ANOTHER product, and the product's name beside every price
+  it("the announcement says it too, for the name the rule might miss", () => {
+    assert.match(EARLIER_QUESTION_RULES, /a két kérdés között másik termékre tért át[\s\S]*nem használható/);
+    // the rule for ANOTHER product, and the product's name beside every price
     assert.match(EARLIER_QUESTION_RULES, /MÁSIK terméket[\s\S]*nincs adatunk[\s\S]*árat, készletet és adagot ilyenkor ne mondd/);
     assert.match(EARLIER_QUESTION_RULES, /ugyanabban a mondatban nevezd meg\s+a terméket/);
   });

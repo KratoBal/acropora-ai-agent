@@ -175,7 +175,7 @@ describe("what the model is told about the catalogue", () => {
     for (const branch of [EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
       assert.ok(branch.includes(NO_PRICE_WITHOUT_DATA));
     assert.match(NO_PRICE_WITHOUT_DATA, /összeget, ártartományt, nagyságrendet[\s\S]*akkor sem, ha becslést kérnek[\s\S]*ne nevezd tévesnek/);
-    assert.match(NO_PRODUCT_CONTEXT_INSTRUCTIONS, /no amount, no range, no order of magnitude,[\s\S]*not even when an estimate is asked for/);
+    assert.match(NO_PRODUCT_CONTEXT_INSTRUCTIONS, /never say a price without catalogue data: no amount, no range, no order of\s+magnitude,[\s\S]*not even when an estimate is\s+asked for/);
     // only where a new search can use it
     assert.match(EMPTY_RESULT_INSTRUCTIONS, /írja le a termék pontos\s+nevét/);
     assert.doesNotMatch(SEARCH_UNAVAILABLE_INSTRUCTIONS, /pontos\s+nevét/);
