@@ -1163,7 +1163,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
      * empty catalogue.
      */
     // a question that names no product ("és mennyi az ára?") is answered from the product the customer asked about before (card c5c07674)
-    const { outcome: productSearch, fromEarlierQuestion } = await searchProductsForTurn(
+    const { outcome: productSearch, fromEarlierQuestion, noPack } = await searchProductsForTurn(
       message,
       history
         .slice(0, -1)
@@ -1171,7 +1171,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         .map((item) => item.content)
         .reverse()
     );
-    const productContext = productContextInstructions(productSearch, fromEarlierQuestion);
+    const productContext = productContextInstructions(productSearch, fromEarlierQuestion, noPack);
     /**
      * The same search, in the shape the surface reads.
      *

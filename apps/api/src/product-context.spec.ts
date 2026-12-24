@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { NO_PRODUCT_CONTEXT_INSTRUCTIONS } from "./no-product-context.js";
 import {
   EMPTY_RESULT_INSTRUCTIONS,
+  MISSING_PACK_INSTRUCTIONS,
   NO_PRICE_WITHOUT_DATA,
   KNOWLEDGE_ANSWER_RULES,
   PRODUCT_CONTEXT_CLOSE,
@@ -11,6 +12,7 @@ import {
   productContextInstructions,
   productContextSummary,
   SEARCH_UNAVAILABLE_INSTRUCTIONS,
+  UNCLEAR_PACK_INSTRUCTIONS,
   UNKNOWN_VALUE_RULES
 } from "./product-context.js";
 
@@ -172,13 +174,38 @@ describe("what the model is told about the catalogue", () => {
   });
 
   it("termékadat nélkül egyik ágban sincs ár, becslésnek sem", () => {
-    for (const branch of [EMPTY_RESULT_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
+    for (const branch of [EMPTY_RESULT_INSTRUCTIONS, MISSING_PACK_INSTRUCTIONS, UNCLEAR_PACK_INSTRUCTIONS, SEARCH_UNAVAILABLE_INSTRUCTIONS])
       assert.ok(branch.includes(NO_PRICE_WITHOUT_DATA));
     assert.match(NO_PRICE_WITHOUT_DATA, /összeget, ártartományt, nagyságrendet[\s\S]*akkor sem, ha becslést kérnek[\s\S]*ne nevezd tévesnek/);
     assert.match(NO_PRODUCT_CONTEXT_INSTRUCTIONS, /never say a price without catalogue data: no amount, no range, no order of\s+magnitude,[\s\S]*not even when an estimate is\s+asked for/);
     // only where a new search can use it
     assert.match(EMPTY_RESULT_INSTRUCTIONS, /írja le a termék pontos\s+nevét/);
     assert.doesNotMatch(SEARCH_UNAVAILABLE_INSTRUCTIONS, /pontos\s+nevét/);
+  });
+
+  /*
+    A NAME WE DID NOT FIND IS NOT DESCRIBED (acrobot 80317). Measured on 2026-12-24: a pump that does not exist was an automatic feeder, a dosing container and
+    a feeding ring in three answers, and the text invited it ("a világról szóló tudásodat ettől függetlenül add meg"). RED IF the two halves are not both said.
+  */
+  it("an unfound name is not described, a general question is still answered, and no product is picked for the customer", () => {
+    const text = EMPTY_RESULT_INSTRUCTIONS.replace(/\s+/g, " ");
+    assert.match(text, /TERMÉKET, MÁRKÁT VAGY TÍPUST NEVEZ MEG:[^.]*ne írd le, mi az, mire való, milyen fajta, vagy ki gyártja\. Feltételesen se/);
+    assert.match(text, /ÁLTALÁNOS SZAKMAI KÉRDÉS[^.]*a világról szóló tudásodat add meg/);
+    assert.match(text, /NEM NEVEZ MEG TERMÉKET[^.]*ne válassz helyette[^.]*melyikre gondol/);
+    assert.doesNotMatch(text, /ettől függetlenül/);
+  });
+
+  it("a pack we did not find is said to be not found, with nothing in its place", () => {
+    assert.equal(productContextInstructions({ ok: true, result: { hits: [] } }, false, "missing"), MISSING_PACK_INSTRUCTIONS);
+    const text = MISSING_PACK_INSTRUCTIONS.replace(/\s+/g, " ");
+    assert.match(text, /NEM TALÁLTUNK[\s\S]*nem létezik vagy nem tartunk[\s\S]*Másik termék vagy másik kiszerelés árát, készletét és adagját ne mondd helyette, és ne számolj árat/);
+  });
+
+  it("when the earlier question fits several products it is asked back, and not said to be not found", () => {
+    assert.equal(productContextInstructions({ ok: true, result: { hits: [] } }, false, "unclear"), UNCLEAR_PACK_INSTRUCTIONS);
+    const text = UNCLEAR_PACK_INSTRUCTIONS.replace(/\s+/g, " ");
+    assert.match(text, /TÖBB KÜLÖNBÖZŐ TERMÉK[\s\S]*Kérdezd meg, melyik termékre gondol[\s\S]*Ne válassz helyette, és egyiknek se mondd az árát, a készletét vagy az adagját[\s\S]*Ne állítsd, hogy ilyen kiszerelés nincs, vagy hogy nem találtuk/);
+    assert.doesNotMatch(text, /NEM TALÁLTUNK/);
   });
 
   it("a szabályok sorszáma folytonos, és mindegyik egyszer áll", () => {

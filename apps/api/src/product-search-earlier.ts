@@ -1,4 +1,5 @@
 import { classifyProductContext } from "./product-context.js";
+import { isPackOf, isSameProduct, lineName, sizesOf, withoutSizes } from "./product-pack.js";
 import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -9,7 +10,8 @@ import { searchProducts, type ProductSearchOutcome } from "./product-search.js";
  * SO THE CUSTOMER'S EARLIER QUESTIONS ARE SEARCHED AGAIN, the newest first, until one finds a product. Three at most: two follow-ups in a row are common ("mennyi
  * az ára?", "és van raktáron?"), and what was said longer ago is seldom what is meant. Nothing is stored for it: the price is asked again, not remembered.
  *
- * ONLY WHEN THE QUESTION'S OWN SEARCH FOUND NOTHING. A search that could not run stays an outage; asking the same service three more times would only make the
+ * WHEN THE QUESTION'S OWN SEARCH FOUND NOTHING, OR WHEN IT NAMES NO PRODUCT: then what it found is noise (measured the same day, #165 on the test service: "és mennyi az
+ * ára?" found a sea salt, "és hogyan adagoljam?" a coral dip, and the customer got those products' data). A search that could not run stays an outage; asking the same service three more times would only make the
  * customer wait. An earlier question whose search fails ends the walk for the same reason, and the answer is the one without it.
  */
 export const EARLIER_QUESTIONS = 3;
@@ -35,7 +37,10 @@ const QUESTION_WORDS = new Set(
   rendelheto rendelhetek rendelhetem rendelni rendeles rendelesre megrendelheto megrendelni rendelnem megrendelnem vehetek vehetem venni vennek vennem megvenni megveheto vasarolhato
   bolt boltban uzlet uzletben uzletetekben webshop webshopban weboldalon szallitas szallitasa szallitassal szallitjatok szallitani atveheto atvehetem atvetel
   darab darabja darabot darabbol darabonkent db akcio akcios akcioban kedvezmeny kedvezmenyes kedvezmennyel termek termeket termeknek termekbol
-  adagolas adagolasa adagolasat adagoljam adagoljak adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznaljak hasznalni hasznalhatom naponta hetente`
+  adagolas adagolasa adagolasat adagoljam adagoljak adagoljuk adagolni adagolhatom adag adagja adagot hasznaljam hasznaljak hasznalni hasznalhatom naponta hetente
+  adagok adagokat adagolja adagoljatok adagolod adj adjak adjam adjunk adni adhatok adhatom tegyek tegyem tegyunk tenni tehetek bele ontsek onteni cseppentsek csepp cseppet ml millilitert
+  gyakran gyakrabban ritkabban surun hanyszor napi heti havi havonta nap naponkent hetenkent literenkent reggel este meddig ideig
+  mire valo mukodik mukodnek mukodese hasznalata hasznalhato hasznaljatok kerulnek erkezik erkezne garancia garanciaja`
     .split(/\s+/)
     .filter(Boolean)
 );
@@ -54,7 +59,9 @@ const NO_SIZE = [
     `(?<![a-z0-9.,])\\d+(?:[.,]\\d+)?\\s*(?:l|liter|literes)\\s+(?:(?:nano|kis|kicsi|nagy|nagyobb|kisebb|tengeri|tengervizes|sosvizi|sosvizes|korallos|sajat|meglevo)\\s+)?${TANK}(?:hoz|hez|ba|be|ban|ben|nak|nek|nal|nel|ra|re)(?![a-z])`,
     "g"
   ),
-  new RegExp(`(?<![a-z])${TANK}(?:hoz|hez|ba|be)(?![a-z])`, "g")
+  new RegExp(`(?<![a-z])${TANK}(?:hoz|hez|ba|be)(?![a-z])`, "g"),
+  // "300 literre", "200 literhez", "100 l-enként": with this ending the litres are the water, no tank's word needed (barracuda, #167)
+  /(?<![a-z0-9.,])\d+(?:[ .]000)*(?:[.,]\d+)?\s*(?:l|liter)-?(?:re|hez|enkent|be|ben|nel)(?![a-z])/g
 ];
 const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** "50ml" and "50 ml" are the same size; "6045-ös" and "kg-os" are the word with an ending. */
@@ -77,9 +84,38 @@ const isWordOf = (name: readonly string[], word: string): boolean =>
 
 /** Can the question only be about the found product? `names`: the hits; the name's words it uses all have to stand in ONE of them. */
 export function asksOnlyAbout(question: string, names: readonly string[]): boolean {
-  const plain = NO_SIZE.reduce((text, pattern) => text.replace(pattern, " "), fold(question));
-  const unknown = wordsOf(plain).filter((word) => !QUESTION_WORDS.has(word));
+  const unknown = wordsOf(plainOf(question)).filter((word) => !QUESTION_WORDS.has(word));
   return unknown.length === 0 || names.some((name) => unknown.every((word) => isWordOf(wordsOf(name), word)));
+}
+
+/** The question without its counts, its money and its tank: "200 literes akváriumhoz" is no pack. */
+const plainOf = (question: string): string => NO_SIZE.reduce((text, pattern) => text.replace(pattern, " "), fold(question));
+
+/** A word that may stand beside "kiszerelés" without naming anything. */
+const PACK_WORDS = new Set("nagy nagyobb legnagyobb kicsi kis kisebb legkisebb masik tobbi mas".split(" "));
+
+/**
+ * What the question names: a product (or anything we do not know, which may be one), only a pack ("az 1 literes?", "a nagyobb kiszerelés?"), or nothing.
+ * Only a question that names something is answered from its own search (acrobot 80317).
+ */
+export function whatItNames(question: string): "product" | "pack" | "nothing" {
+  const plain = plainOf(question);
+  const words = wordsOf(withoutSizes(plain));
+  const pack = words.some((word) => word.startsWith("kiszerel"));
+  if (words.some((word) => !QUESTION_WORDS.has(word) && !(pack && (word.startsWith("kiszerel") || PACK_WORDS.has(word))))) return "product";
+  return pack || sizesOf(plain).size > 0 ? "pack" : "nothing";
+}
+
+/**
+ * IN A FOLLOW-UP, A WORD OF THE QUESTION HAS TO STAND IN A FOUND NAME (acrobot 80346). The list of question words will always miss one, and the search reads the
+ * descriptions too: "gyakran" stands in 64 of them, "kell" in 298, in no name. NOT FOR A FIRST QUESTION: 13 of 95 usual words for a kind of product ("fehérjelehabzó",
+ * "homok", "szelep") stand only in descriptions as well (UNAS export of 2026-11-14, 1919 products), and there nothing else could be meant.
+ */
+function isNamedIn(question: string, names: readonly string[]): boolean {
+  const asked = wordsOf(withoutSizes(plainOf(question))).filter((word) => !QUESTION_WORDS.has(word));
+  // "habot" and "hab", "koralltáp" and "koralltápok"; a number is itself or nothing
+  const alike = (one: string, other: string) => one === other || (/^[a-z]{3,}$/.test(one) && other.startsWith(one) && other.length - one.length <= 4);
+  return names.some((name) => wordsOf(name).some((own) => asked.some((word) => alike(word, own) || alike(own, word))));
 }
 
 const hitNames = (outcome: ProductSearchOutcome): string[] => {
@@ -101,7 +137,15 @@ export interface TurnSearch {
   outcome: ProductSearchOutcome;
   /** The products were found for an earlier question of the customer, not for this one. */
   fromEarlierQuestion: boolean;
+  /** They ask for another pack of the product asked about before: the catalogue has none like that, or that question fits several products. */
+  noPack?: "missing" | "unclear";
 }
+
+const onlyHits = (outcome: ProductSearchOutcome, keep: (name: string) => boolean): ProductSearchOutcome => {
+  if (!outcome.ok) return outcome;
+  const { hits } = outcome.result as { hits?: unknown };
+  return { ok: true, result: { ...(outcome.result as object), hits: Array.isArray(hits) ? hits.filter((hit) => keep(String((hit as { name?: unknown })?.name ?? ""))) : [] } };
+};
 
 /** `earlier`: the customer's messages before this one, the newest first. */
 export async function searchProductsForTurn(
@@ -109,20 +153,51 @@ export async function searchProductsForTurn(
   earlier: readonly string[],
   search: typeof searchProducts = searchProducts
 ): Promise<TurnSearch> {
+  const asks = whatItNames(message);
   const outcome = await search({ query: message });
-  if (classifyProductContext(outcome) !== "empty") return { outcome, fromEarlierQuestion: false };
+  const own = classifyProductContext(outcome);
+  if (own !== "empty" && (own !== "hits" || (asks === "product" && (earlier.length === 0 || isNamedIn(message, hitNames(outcome)))))) return { outcome, fromEarlierQuestion: false };
+  const nothing: TurnSearch = { outcome: onlyHits(outcome, () => false), fromEarlierQuestion: false };
   // this question and every one passed over on the way back: a product named between the two is the one they ask about now
-  const after = [message];
-  for (const question of earlier.slice(0, EARLIER_QUESTIONS)) {
+  const after = asks === "product" ? [message] : [];
+  let packAsked = asks === "pack" ? message : null;
+  for (const [index, question] of earlier.slice(0, EARLIER_QUESTIONS).entries()) {
+    const names = whatItNames(question);
+    if (names === "pack") packAsked ??= question;
+    // its own search was noise then too, so it is not asked again
+    if (names !== "product") continue;
     const found = await search({ query: question }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS });
     const state = classifyProductContext(found);
-    if (state === "empty") {
+    if (state === "empty" || (state === "hits" && index < earlier.length - 1 && !isNamedIn(question, hitNames(found)))) {
       after.push(question);
       continue;
     }
-    const names = hitNames(found);
-    if (state !== "hits" || !after.every((asked) => asksOnlyAbout(asked, names))) break;
-    return { outcome: found, fromEarlierQuestion: true };
+    if (state !== "hits" || !after.every((asked) => asksOnlyAbout(asked, hitNames(found)))) break;
+    if (packAsked === null) return { outcome: found, fromEarlierQuestion: true };
+    const packs = await otherPacks(found, question, packAsked, search);
+    if (packs === null) return { ...nothing, noPack: "unclear" };
+    if (classifyProductContext(packs) === "empty") return { ...nothing, noPack: "missing" };
+    return { outcome: packs, fromEarlierQuestion: asks !== "pack" && packs.ok };
   }
-  return { outcome, fromEarlierQuestion: false };
+  return nothing;
+}
+
+/**
+ * The asked pack of the product the earlier question was about: among what that question found, or by the product's name without its size. NULL WHEN IT FITS SEVERAL
+ * PRODUCTS (barracuda, #167): the first hit was taken then, so after "Milyen koralltápot ajánlasz?" the litre pack of whichever stood first came, with its dose.
+ */
+async function otherPacks(found: ProductSearchOutcome, question: string, packAsked: string, search: typeof searchProducts): Promise<ProductSearchOutcome | null> {
+  const names = hitNames(found);
+  // "Reef Salt" may mean "Reef Salt+" too, but not the other way round
+  const plus = /\p{L}\+/u;
+  const fitting = names.filter((name) => asksOnlyAbout(question, [name]) && (!plus.test(question) || plus.test(name)));
+  const meant = fitting.length > 0 ? fitting : names;
+  const base = meant[0]!;
+  if (!meant.every((name) => isSameProduct(base, name))) return null;
+  const sizes = sizesOf(plainOf(packAsked));
+  const isAsked = (name: string): boolean => isPackOf(base, name, sizes);
+  const here = onlyHits(found, isAsked);
+  // without a size every pack is asked for, and the earlier question may have found only some of them
+  if (sizes.size > 0 && classifyProductContext(here) === "hits") return here;
+  return onlyHits(await search({ query: lineName(base) }, { timeoutMs: EARLIER_SEARCH_TIMEOUT_MS }), isAsked);
 }

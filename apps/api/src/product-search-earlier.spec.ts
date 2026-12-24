@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
-import { DOSE_GUARD_FALLBACK } from "./answer-dose-guard.js";
-import { EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, PRODUCT_CONTEXT_OPEN } from "./product-context.js";
-import { EARLIER_SEARCH_TIMEOUT_MS, asksOnlyAbout, outcomeForDoseGuard, searchProductsForTurn } from "./product-search-earlier.js";
+import { DOSE_GUARD_FALLBACK, guardAnswerDoses } from "./answer-dose-guard.js";
+import { EARLIER_QUESTION_RULES, EMPTY_RESULT_INSTRUCTIONS, MISSING_PACK_INSTRUCTIONS, PRODUCT_CONTEXT_OPEN, classifyProductContext } from "./product-context.js";
+import { EARLIER_SEARCH_TIMEOUT_MS, asksOnlyAbout, outcomeForDoseGuard, searchProductsForTurn, whatItNames } from "./product-search-earlier.js";
 import type { ProductSearchOutcome, searchProducts } from "./product-search.js";
 
 /*
@@ -45,7 +45,6 @@ describe("the search of a question that names no product", () => {
     assert.deepEqual(turn, { outcome: hits("Tunze 6045"), fromEarlierQuestion: true });
     assert.deepEqual(asked, [
       [PRICE, undefined],
-      ["És van raktáron?", EARLIER_SEARCH_TIMEOUT_MS],
       [TUNZE, EARLIER_SEARCH_TIMEOUT_MS]
     ]);
   });
@@ -53,7 +52,9 @@ describe("the search of a question that names no product", () => {
   it("three earlier questions at most, and none on a first question", async () => {
     const { asked, search } = catalogue({ [TUNZE]: hits("Tunze 6045") });
     assert.deepEqual(await searchProductsForTurn(PRICE, ["Van?", "Mennyi?", "Hány darab?", TUNZE], search), { outcome: empty, fromEarlierQuestion: false });
-    assert.equal(asked.length, 4);
+    assert.equal(asked.length, 1);
+    await searchProductsForTurn(PRICE, ["És a hydra?", "Nyos?", "Vectra?", TUNZE], search);
+    assert.equal(asked.length, 5);
     assert.deepEqual(await searchProductsForTurn(PRICE, [], search), { outcome: empty, fromEarlierQuestion: false });
   });
 
@@ -61,8 +62,8 @@ describe("the search of a question that names no product", () => {
     const down = catalogue({ [PRICE]: outage, [TUNZE]: hits("Tunze 6045") });
     assert.deepEqual(await searchProductsForTurn(PRICE, [TUNZE], down.search), { outcome: outage, fromEarlierQuestion: false });
     assert.equal(down.asked.length, 1);
-    const later = catalogue({ "És van raktáron?": outage, [TUNZE]: hits("Tunze 6045") });
-    assert.deepEqual(await searchProductsForTurn(PRICE, ["És van raktáron?", TUNZE], later.search), { outcome: empty, fromEarlierQuestion: false });
+    const later = catalogue({ "És a Tunze?": outage, [TUNZE]: hits("Tunze 6045") });
+    assert.deepEqual(await searchProductsForTurn(PRICE, ["És a Tunze?", TUNZE], later.search), { outcome: empty, fromEarlierQuestion: false });
     assert.equal(later.asked.length, 2);
   });
 
@@ -91,6 +92,123 @@ describe("the search of a question that names no product", () => {
     assert.equal((await searchProductsForTurn("És raktáron van?", ["És a Tunze 6105 2 db mennyi?", TUNZE], search)).fromEarlierQuestion, false);
   });
 
+  /*
+    RED IF a question without a product's name is answered from whatever its few common words found (measured on 2026-12-24: "És mennyi az ára?" found a sea
+    salt, "És hogyan adagoljam?" a coral dip, 6 of 6 answers were about the wrong product).
+  */
+  it("what a question that names nothing finds by itself is not used: the product asked about before is, or none", async () => {
+    const noise = { "És mennyi az ára?": hits("Fauna Marin Sea Salt"), "És hogyan adagoljam?": hits("Blue Life Coral Rx") };
+    const { search } = catalogue({ [TUNZE]: hits("Tunze 6045"), ...noise });
+    for (const question of Object.keys(noise)) {
+      assert.deepEqual(await searchProductsForTurn(question, [TUNZE], search), { outcome: hits("Tunze 6045"), fromEarlierQuestion: true });
+      // the pump nobody found is what they ask about; and a first question has nothing before it
+      for (const earlier of [["És a Zentro X99 pumpa?", TUNZE], []])
+        assert.deepEqual(await searchProductsForTurn(question, earlier, search), { outcome: empty, fromEarlierQuestion: false }, earlier.join());
+    }
+    // the noise of a question passed over does not come back either
+    assert.deepEqual(await searchProductsForTurn("Van raktáron?", ["És mennyi az ára?", TUNZE], search), { outcome: hits("Tunze 6045"), fromEarlierQuestion: true });
+  });
+
+  describe("another pack of the same product", () => {
+    const ENERGY = "Mennyibe kerül az Aquaforest Energy 50ml közeli lejáratú?";
+    const LITRE = "És az 1 literes mennyibe kerül?";
+    const many = (...names: string[]): ProductSearchOutcome => ({ ok: true, result: { projectionVersion: 3, hits: names.map((name) => ({ name })) } });
+    const old = "(Aquaforest Energy 50ml - KÖZELI LEJÁRATÚ TERMÉK (2022.10)";
+    const component = "Aquaforest - Component 1+2+3+ 3x5000ml";
+
+    it("comes from a search by the product's name, whatever the question itself found", async () => {
+      const { asked, search } = catalogue({ [LITRE]: many(component), [ENERGY]: many(old), "Aquaforest Energy": many("Aquaforest Energy 10ml", "Aquaforest Energy 1000ml", "Aquaforest Energy Plus 1000ml") });
+      assert.deepEqual(await searchProductsForTurn(LITRE, [ENERGY], search), { outcome: many("Aquaforest Energy 1000ml"), fromEarlierQuestion: false });
+      assert.deepEqual(asked.at(-1), ["Aquaforest Energy", EARLIER_SEARCH_TIMEOUT_MS]);
+      // and the question after it is about that pack, as an earlier question's product
+      assert.deepEqual(await searchProductsForTurn("És van raktáron?", [LITRE, ENERGY], search), { outcome: many("Aquaforest Energy 1000ml"), fromEarlierQuestion: true });
+    });
+
+    it("is not searched when the earlier question already found it", async () => {
+      const { asked, search } = catalogue({ [ENERGY]: many(old, "Aquaforest Energy 1000ml", component) });
+      assert.deepEqual((await searchProductsForTurn(LITRE, [ENERGY], search)).outcome, many("Aquaforest Energy 1000ml"));
+      assert.equal(asked.length, 2);
+    });
+
+    it("that the catalogue does not have is said to be missing, and nothing else is offered", async () => {
+      const { search } = catalogue({ [LITRE]: many(component), [ENERGY]: many(old), "Aquaforest Energy": many("Aquaforest Energy 10ml", component) });
+      assert.deepEqual(await searchProductsForTurn(LITRE, [ENERGY], search), { outcome: many(), fromEarlierQuestion: false, noPack: "missing" });
+      assert.deepEqual(await searchProductsForTurn("És mennyi az ára?", [LITRE, ENERGY], search), { outcome: empty, fromEarlierQuestion: false, noPack: "missing" });
+    });
+
+    it("without a size: every pack; an outage stays an outage; and a pump asked in between takes its place", async () => {
+      const larger = "És a nagyobb kiszerelés?";
+      const answers = { [ENERGY]: many(old), "Aquaforest Energy": many("Aquaforest Energy 10ml", "Aquaforest Energy 50ml", component) };
+      assert.deepEqual((await searchProductsForTurn(larger, [ENERGY], catalogue(answers).search)).outcome, many("Aquaforest Energy 10ml", "Aquaforest Energy 50ml"));
+      assert.deepEqual(await searchProductsForTurn(LITRE, [ENERGY], catalogue({ ...answers, "Aquaforest Energy": outage }).search), { outcome: outage, fromEarlierQuestion: false });
+      assert.deepEqual(await searchProductsForTurn(LITRE, ["És a Zentro X99?", ENERGY], catalogue(answers).search), { outcome: empty, fromEarlierQuestion: false });
+      assert.deepEqual(await searchProductsForTurn(LITRE, [], catalogue({ [LITRE]: many(component) }).search), { outcome: many(), fromEarlierQuestion: false });
+    });
+
+    /*
+      WHOSE OTHER PACK (barracuda, #167). RED IF the first hit is taken where the earlier question fits several products: the customer got another product's price,
+      and its dose passed the guard as the asked product's own.
+    */
+    const SALT = "Mennyibe kerül az Aquaforest Reef Salt 22kg?";
+    const salts = ["Aquaforest Reef Salt+ 22kg", "Aquaforest Reef Salt - Tengeri só 22kg (vödör)"];
+    const saltPacks = many("Aquaforest Reef Salt+ 5kg", "Aquaforest Reef Salt - Tengeri só 5kg (doboz)", ...salts);
+    const saltSearch = (question: string, names: string[]) => catalogue({ [question]: many(...names), "Aquaforest Reef Salt+": saltPacks, "Aquaforest Reef Salt Tengeri só": saltPacks });
+    const FOOD = "Mennyibe kerül az Aquaforest Energy koralltáp?";
+    const GENERAL = "Milyen koralltápot ajánlasz?";
+    const unclear = { outcome: empty, fromEarlierQuestion: false, noPack: "unclear" };
+    for (const [name, question, earlier, search] of [
+      ["two salts fit, the plus first", "És az 5 kg-os mennyibe kerül?", SALT, saltSearch(SALT, salts)],
+      ["two salts fit, the plus last", "És az 5 kg-os mennyibe kerül?", SALT, saltSearch(SALT, [...salts].reverse())],
+      ["no name fits, and the first hit is another product", LITRE, FOOD, catalogue({ [FOOD]: many("Aquaforest AF Build 250ml", "Aquaforest Energy 50ml"), "Aquaforest AF Build": many("Aquaforest AF Build 1000ml") })],
+      ["a general question, three products", "És az 1 literes hogyan adagoljam?", GENERAL, catalogue({ [GENERAL]: many("Fauna Marin AMIN 250ml", "Aquaforest Energy 50ml", "Red Sea Reef Energy 500ml"), "Fauna Marin AMIN": many("Fauna Marin AMIN 1000ml") })]
+    ] as const)
+      it(`is not guessed: ${name}`, async () => {
+        assert.deepEqual(await searchProductsForTurn(question, [earlier], search.search), unclear);
+        assert.equal(search.asked.length, 2, "nothing is searched for the guess");
+      });
+    it("is given when one product is meant: the plus is said, or every hit is a pack of it", async () => {
+      const plus = "Mennyibe kerül az Aquaforest Reef Salt+ 22kg?";
+      assert.deepEqual((await searchProductsForTurn("És az 5 kg-os?", [plus], saltSearch(plus, salts).search)).outcome, many("Aquaforest Reef Salt+ 5kg"));
+      const { search } = catalogue({ [FOOD]: many(old, "Aquaforest Energy 10ml"), "Aquaforest Energy": many("Aquaforest Energy 1000ml") });
+      assert.deepEqual((await searchProductsForTurn("És az 1 literesből van?", [FOOD], search)).outcome, many("Aquaforest Energy 1000ml"));
+    });
+
+    it("the tank beside it is no pack", async () => {
+      const both = "És az 1 literes jó a 200 literes akváriumhoz?";
+      const { search } = catalogue({ [ENERGY]: many(old), "Aquaforest Energy": many("Aquaforest Energy 200 l", "Aquaforest Energy 1 l") });
+      assert.deepEqual((await searchProductsForTurn(both, [ENERGY], search)).outcome, many("Aquaforest Energy 1 l"));
+    });
+  });
+
+  /*
+    WHAT A FOLLOW-UP FINDS IN DESCRIPTIONS ONLY (barracuda, #167; acrobot 80346). RED IF another product's dose reaches the guard as its own: by a sentence of the
+    list, or by one the list does not know ("kapszulát"), which only the found names can tell.
+  */
+  it("a dosing question in other words does not bring another product with its dose", async () => {
+    const amin: ProductSearchOutcome = { ok: true, result: { hits: [{ name: "Fauna Marin AMIN 1000ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] }] } };
+    const ENERGY = "Mennyibe kerül az Aquaforest Energy 50ml?";
+    const DOSE = "Adagolj naponta 0,5 ml-t 100 literre.";
+    assert.equal(guardAnswerDoses(DOSE, amin).ok, true, "the guard alone would let it out");
+    for (const question of ["És 300 literre mennyi kell?", "És mennyit adjak naponta?", "És egy hónapra hány kapszulát vegyek?"]) {
+      const { search } = catalogue({ [question]: amin, [ENERGY]: hits("Aquaforest Energy 50ml") });
+      const turn = await searchProductsForTurn(question, [ENERGY], search);
+      assert.doesNotMatch(JSON.stringify(turn), /AMIN/, question);
+      assert.equal(guardAnswerDoses(DOSE, outcomeForDoseGuard(turn)).ok, false, question);
+      // passed over by the next question as well, and not as the product they meant
+      assert.doesNotMatch(JSON.stringify(await searchProductsForTurn("És mennyi az ára?", [question, ENERGY], search)), /AMIN/, question);
+    }
+  });
+  it("a first question may be found by its description, a follow-up by a word of the name", async () => {
+    const skimmer = "Van fehérjelehabzó?";
+    const { search } = catalogue({ [skimmer]: hits("Nyos Quantum 120"), "És koralltápok?": hits("Fauna Marin AMIN koralltáp"), "És habot?": hits("Hab szűrő"), "És a 6105?": hits("Tunze 6105"), "És a 610?": hits("Tunze 6105") });
+    assert.deepEqual(await searchProductsForTurn(skimmer, [], search), { outcome: hits("Nyos Quantum 120"), fromEarlierQuestion: false });
+    assert.deepEqual(await searchProductsForTurn("És mennyi az ára?", [skimmer], search), { outcome: hits("Nyos Quantum 120"), fromEarlierQuestion: true });
+    assert.deepEqual(await searchProductsForTurn(skimmer, [TUNZE], search), { outcome: empty, fromEarlierQuestion: false });
+    for (const question of ["És koralltápok?", "És habot?", "És a 6105?"])
+      assert.equal(classifyProductContext((await searchProductsForTurn(question, [TUNZE], search)).outcome), "hits", question);
+    assert.equal(classifyProductContext((await searchProductsForTurn("És a 610?", [TUNZE], search)).outcome), "empty");
+  });
+
   it("the dose guard gets the earlier product's name, not its dose", async () => {
     const amin = { productId: "a", name: "Fauna Marin AMIN 250ml", knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] };
     const outcome: ProductSearchOutcome = { ok: true, result: { hits: [amin] } };
@@ -98,6 +216,17 @@ describe("the search of a question that names no product", () => {
     assert.equal(outcomeForDoseGuard({ outcome, fromEarlierQuestion: false }), outcome);
     assert.equal(outcomeForDoseGuard({ outcome: outage, fromEarlierQuestion: false }), outage);
   });
+});
+
+describe("what a question names", () => {
+  for (const [names, questions] of [
+    ["nothing", ["És mennyi az ára?", "És hogyan adagoljam?", "Van raktáron?", "Jó egy 200 literes akváriumhoz?", "10 darab 5000 Ft alatt van?",
+      "És 300 literre mennyi kell?", "Mennyi kell 200 literhez?", "És 200 literhez mennyit adagoljak?", "És 100 literenként mennyit?", "És 10 000 l-re?", "És mennyit adjak naponta?",
+      "És mennyit tegyek bele?", "És milyen gyakran adagoljam?", "És mennyi a napi adag?", "És hány cseppet?", "És mire jó?", "És mire való?", "És hogyan működik?", "És meddig elég?"]],
+    ["pack", ["És az 1 literes mennyibe kerül?", "Van fél literes?", "És a 250 ml-es?", "És egy 10 kg-os?", "És a nagyobb kiszerelés?", "Milyen kiszerelésben kapható?", "És az 1 literesből van?", "És az 1 literest?", "És a 25 kg-osat?", "És a 25 kg-os?"]],
+    ["product", [TUNZE, "És a 6105?", "és a hydra?", "Van nagyobb?", "És az Energy 1 literes?", "Hogyan csökkentsem a nitrátot?", "Mennyi a szállítási idő?", "És 300 literre való szűrő?"]]
+  ] as const)
+    for (const question of questions) it(`${names}: ${question}`, () => assert.equal(whatItNames(question), names));
 });
 
 describe("can the question only be about the found product", () => {
@@ -273,6 +402,14 @@ describe("what the model is handed for a follow-up question", () => {
     const { instructions, seen } = await ask("És a Tunze 6105 mennyibe kerül?");
     assert.equal(instructions.includes("34900"), false);
     assert.ok(instructions.includes(EMPTY_RESULT_INSTRUCTIONS));
+    assert.equal(seen.state, "empty");
+  });
+
+  it("a pack we did not find: the model is told that, not that the product is unknown", async () => {
+    const { instructions, seen } = await ask("És az 1 literes mennyibe kerül?");
+    assert.ok(instructions.includes(MISSING_PACK_INSTRUCTIONS));
+    assert.equal(instructions.includes(EMPTY_RESULT_INSTRUCTIONS), false);
+    assert.equal(instructions.includes("34900"), false);
     assert.equal(seen.state, "empty");
   });
 
