@@ -1,4 +1,5 @@
 import { accessTokenValues } from "./access-tokens.js";
+import { shopSearchTokenValues } from "./shop-channel.js";
 
 /**
  * Keeping secrets out of the log, on the one path that could still carry them.
@@ -69,7 +70,7 @@ export function redactSecrets(
   }
 
   // API_ACCESS_TOKENS holds several tokens in one value: each one is a secret on its own (B43)
-  for (const value of accessTokenValues(environment)) {
+  for (const value of [...accessTokenValues(environment), ...shopSearchTokenValues(environment)]) {
     if (value.length < 8) continue;
     result = result.split(value).join(REDACTED);
   }
