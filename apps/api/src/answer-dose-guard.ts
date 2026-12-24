@@ -559,9 +559,21 @@ const GIVEN_TO = /\b(?:etet\w*|[a-z]{2,}(?:nak|nek|hoz|hez|ra|re|nyi)(?!\s+(?:va
 const HOW_MUCH =
   /\b(?:adag\w*|alkalm\w*|egyszer\w*|esetenkent|kezdo\w*|hasznalj\w*|szukseg\w*|javasol\w*|ajanlott\w*|(?<!\bnem )kell\w*|eleg\w*|vizcsere\w*|mennyiseg\w*|merj\w*|tolts\w*|kapjon|each|per|use|every|evening\w*|morning\w*|[a-z]*(?:medence|akvarium|rendszer)n[ae][lk]|reggel\w*|este\w*|(?<!-)(?:utan|elott)|(?<!teszt[a-z]{0,6} )kozben|ennyi megy|ejjel\w*|ejszaka\w*|ejfel\w*|hajnal\w*|virrad\w*|alkony\w*|naplement\w*|napkelt\w*|hetveg\w*|lampa(?:olt|gyujt|kapcsol)\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|[a-z]+[aeo][ls]kor|minden (?:[a-z]+ )?(?:este|reggel|nap|het|honap|etetes|alkalom|vizcsere)\w*|[a-z]+(?:onta|ente|[aeo]nkent))\b/;
 const INTO = /\b[a-z]{3,}(?:ba|be)\b|\binto\b|\b(?:korall|polip|allat|hal|akvarium|medence|viz)[a-z]* (?:fole|koze|moge|ala|ele)\b/;
-/** How else something is given, only told to do ("Locsolj ... a korallok fölé, ára 8 700 Ft" went out: barracuda on #188). `DOSING_VERB` keeps out what the water change says too. */
+/** How else something is given: told to do, or the bare "szórni" ("Locsolj ... a korallok fölé, ára 8 700 Ft" went out: barracuda on #188). `DOSING_VERB` keeps out what the water change says too. */
 const OTHER_GIVING =
   /\b(?:locsol(?:j|d|ni)|permetez(?:z|d|ni)|spriccel(?:j|d|ni)|fecskendez(?:z|d|ni)|pipettaz(?:z|d|ni)|fuj(?:j|d|ni)|fuv(?:ass|asd)|szor(?:j|d|ni)|hint(?:s|sd|eni)|csorgas(?:s|d)|csorgatni|csurgas(?:s|d)|locsints|locsins|ontoz(?:z|d|ni)|nyom(?:j|d|ni)|juttas(?:s|d)|juttatni|rak(?:j|d|ni)|tenn[ie]|kever(?:j|d|ni)|old(?:j|d|ani)|oszlas(?:s|d)|oszlatni|etes(?:s|d)|etetni|vigyel|vidd|kapjanak|spray|squirt|sprinkle|target feed)(?:on|en|al|el|uk|anak|enek)?\b/;
+/**
+ * GRAMS AND KILOS ARE A DOSE BY MORE THAN A KNOWN PERIOD OR A WATER VOLUME (acrobot 81097): "Aquaforest LPS Food 30g minden hajnalban, ára 4 700 Ft" and "Adj 30 g-ot a vízbe" went out, for
+ * `OTHER_UNIT` asks for "naponta" or litres and `AMOUNT` reads ml and drops only. The size of a sale is gone by now (`withoutPackSizes`), and "a 22 kg-os vödör" is a pack.
+ * Not the whole of `HOW_MUCH`: "ajánlott" and "elég" stand beside a sack of salt in a good answer.
+ */
+const WEIGHT = /\d\s*(?:g|gr|gramm?[a-z]*|kg|kilo[a-z]*)(?![a-z0-9/])(?!-[aeo]s,?\s+(?:[a-z]+\s+)?(?:kiszereles|vodor|vodr|doboz|tasak|csomag|zsak|flakon|uveg|tubus|valtozat|tegely))/;
+const HOW_OFTEN =
+  /\b(?:alkalmankent|alkalommal|egyszer(?!u)\w*|esetenkent|vizcsere\w*|reggel\w*|este\w*|ejjel\w*|ejszaka\w*|ejfel\w*|hajnal\w*|virrad\w*|alkony\w*|naplement\w*|napkelt\w*|hetveg\w*|lampa(?:olt|gyujt|kapcsol)\w*|napkozben|del(?:ben|elott|utan)|(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)\w*|(?!vasarlas|rendeles|szallitas|fizetes|atvetel)[a-z]+[aeo][ls]kor|minden (?:[a-z]+ )?(?:nap|het|honap|etetes|alkalom)\w*|[a-z]+(?:onta|ente|[aeo]nkent)|every|each|evening\w*|morning\w*)\b/;
+/** "Oldj fel 3,5 kg tengeri sót 100 liter vízben": salt water is mixed, nothing is dosed. Only the mixing verb is excused, and only where the weight is the salt's. */
+const MIXED_SALT = /\d\s*k?g(?:-?ot)? (?:tengeri )?sot?\b/;
+const givesAWeight = (s: string): boolean =>
+  WEIGHT.test(s) && (DOSING_VERB.test(s) || OTHER_GIVING.test(MIXED_SALT.test(s) ? s.replace(/\b(?:old|kever)[a-z]*/g, " ") : s) || HOW_OFTEN.test(s) || INTO_THE_WATER.test(s));
 const DEFINITION = /^\W*(?:az?|a\(z\))\s+\u00a7[^\d,;]{0,60}?\s+egy\s+(?:\d+(?:[.,]\d+)?\s*(?:ml|k?g)-[aeo]s\s+)?((?:(?!\b(?:ami(?:t|vel|nek|re)?|amely\w*|ez)\b)[^\d;:.])*)/;
 const TANK_OR_FLOW = new RegExp(`${NUM}\\s*(?:literes\\w*|(?:l|liter)\\s*/\\s*(?:h|ora\\w*)(?![a-z]))`, "g");
 const DOSE_HEADING = /^[^,;+]*\u00a7[^,;+\d]*(?:adagolas\w*|adagja|:)[^,;+\d]*$/;
@@ -806,7 +818,7 @@ export function guardAnswerDoses(
       )
         return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "litre-dose", sentence: raw.trim() };
     }
-    if (givesAPack(s)) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
+    if (givesAPack(s) || givesAWeight(s)) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
     // a pack's reach stands without a period; with one ("elég naponta 3 csepp")
     // the sentence is a dose and needs the full match (barracuda, #43)
     const dose =

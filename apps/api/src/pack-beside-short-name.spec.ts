@@ -80,6 +80,42 @@ describe("a pack size beside the short part of a name", () => {
   });
 });
 
+describe("a dose in grams or kilos", () => {
+  const FOOD = found("Aquaforest LPS Food 30g", "Aquaforest Reef Salt - Tengeri só 22kg (vödör)");
+  it("is stopped beside a time, a verb that gives it, or the water, with a price and without (acrobot 81097)", () => {
+    for (const answer of [
+      "Aquaforest LPS Food 30 g minden hajnalban, ára 4 700 Ft.",
+      "Aquaforest LPS Food 30g este, ára 4 700 Ft.",
+      "Szórj Aquaforest LPS Food 30 g a korallok fölé, ára 4 700 Ft.",
+      "30 g minden hajnalban.",
+      "Adj 30 g-ot belőle.",
+      "Szórj be 5 gramm port.",
+      "Vízcserénként 5 g elég.",
+      "Az 5 g mehet a vízbe.",
+      "Etetéskor 2 g jut egy korallra.",
+      "Egyszer 5 g elég.",
+      "A 30 g-os adagot este kapják.",
+      "Szombaton 1 kg.",
+      "Adj hozzá 1 kg sót.",
+      "Oldj fel 5 g port.",
+      "Hajnalban oldj fel 5 g sót."
+    ])
+      assert.equal(passes(answer, FOOD), false, answer);
+  });
+  it("and what is sold by the gram, or is salt water, goes out", () => {
+    for (const answer of [
+      "Az Aquaforest LPS Food 30 g ára 4 700 Ft, és rendelhető.",
+      "- **Aquaforest LPS Food 30g** – **4 700 Ft**. Por alakú eleség LPS korallokhoz.",
+      "Az Aquaforest LPS Food 30 g ajánlott LPS korallokhoz, ára 4 700 Ft.",
+      "Az Aquaforest Reef Salt 22 kg egyszerűen kikeverhető, ára 32 500 Ft.",
+      "A 22 kg-os, vödrös Aquaforest Reef Salt bruttó ára 32 500 Ft.",
+      "A 22 kg-os vödör szombaton is átvehető.",
+      "Oldj fel 3,5 kg tengeri sót 100 liter ozmózisvízben, és mérd meg a sótartalmat."
+    ])
+      assert.ok(passes(answer, FOOD), answer);
+  });
+});
+
 /** 22 times: the doubled work of barracuda's find is over two seconds there, so a return of it fails and does not hang the run (the whole name would). */
 describe("a name said over and over", () => {
   it("does not hold the thread", () => {
