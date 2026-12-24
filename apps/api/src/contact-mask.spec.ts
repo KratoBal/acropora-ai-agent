@@ -44,6 +44,28 @@ describe("the contact mask: what IS a contact", () => {
       assert.equal(masked(`Írjon ide: ${address}.`), `Írjon ide: ${CONTACT_PLACEHOLDER}.`, address);
   });
 
+  it("masks the whole address when its name or domain has accents, and leaves the words around it", () => {
+    for (const address of [
+      "ágnes@example.hu", // at the beginning of the name
+      "kovács.janos@example.hu", // in the middle
+      "katalin.kovácsné@example.hu", // at the end
+      "ÁGNES.KOVÁCS@EXAMPLE.HU",
+      "Őszi.Tünde-űr+bolt@example.hu",
+      "info@kovács-akvárium.hu",
+      "info@bolt.kovács.hu",
+      "kovács@example.hu".normalize("NFD")
+    ]) {
+      assert.equal(masked(address), CONTACT_PLACEHOLDER, address);
+      assert.equal(
+        masked(`Írjon az új címemre: ${address}, köszönöm szépen!`),
+        `Írjon az új címemre: ${CONTACT_PLACEHOLDER}, köszönöm szépen!`,
+        address
+      );
+      // nothing but a space between the word and the address
+      assert.equal(masked(`A címem továbbá ${address} és kész`), `A címem továbbá ${CONTACT_PLACEHOLDER} és kész`, address);
+    }
+  });
+
   it("counts what it replaced, and only the number leaves this function as data", () => {
     const result = maskContacts("kovacs@example.hu vagy +36 30 123 4567, illetve 06 20 987 6543");
     assert.equal(result.masked, 3);
@@ -83,7 +105,7 @@ describe("the contact mask: what is NOT a contact (barracuda's point 3: an order
   });
 
   it("an incomplete address is left alone", () => {
-    for (const text of ["kovacs@", "a@b", "@example.hu", "ár 5@6.5 db", "x@y.z"])
+    for (const text of ["kovacs@", "a@b", "@example.hu", "ár 5@6.5 db", "x@y.z", "kovács@", "á@é", "@kovács.hu"])
       assert.equal(masked(text), text, text);
   });
 
@@ -119,6 +141,13 @@ describe("findContact (the contact in a reply to the offer: the same patterns as
     assert.deepEqual(findContact("06-30-123-45-67"), {
       channel: "PHONE",
       value: "06-30-123-45-67"
+    });
+  });
+
+  it("hands over the whole address when it has accents, not its end", () => {
+    assert.deepEqual(findContact("ide írjatok: kovácsné@example.hu, köszi"), {
+      channel: "EMAIL",
+      value: "kovácsné@example.hu"
     });
   });
 
