@@ -1013,10 +1013,8 @@ export function guardAnswerDoses(
     statements++;
     if (facts.length === 0)
       return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: written[index]!.trim() };
-    const { often } = frequencies[index]!;
     const isThis = (f: Dose): boolean =>
-      often !== null &&
-      isAsOften(f.often, often) &&
+      !saysAnotherFrequency(written[index]!, [f], writtenNames) &&
       amounts.length === 1 &&
       volumes.length === 1 &&
       periods.length === 1 &&

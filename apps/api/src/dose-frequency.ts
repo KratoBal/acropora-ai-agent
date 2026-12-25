@@ -24,7 +24,7 @@ const TIMES =
   "(?<![a-z\\d.,\\u2013\\u2014-])(?:" +
   `${N}(?:${TO}${N})?\\s+(?:alkalommal|alkalom|times)` +
   `|${N}(?:-?sz[eo]r)?(?:${TO}${N})?-?sz[eo]r` +
-  `|${N}(?:${TO}${N})?\\s*[x\\u00d7]` +
+  `|${N}(?:${TO}${N})?\\s*[x\\u00d7]|[x\\u00d7]\\s*${N}|${N}\\s*\\*(?=\\s*\\d)` +
   "|once(?:\\s+or\\s+twice)?|twice)(?![a-z])";
 /** "hetente **1–2 alkalommal**" */
 const GAP = "(?:\\s|\\*\\*|__)+";
@@ -36,19 +36,35 @@ const BESIDE_ITS_PERIOD = new RegExp(
   "g"
 );
 const ANY_TIMES = new RegExp(TIMES, "g");
+/*
+ * THREE RULES, NOT A LIST OF PHRASES (barracuda on #198: "nap mint nap", "éjjelente" and "every two days" went out one by one): "every" and a unit of time, a part of the day with "-nként" or "-nte",
+ * and a count of days. "Every" with nothing between, or with a word that only stresses it, is the day itself; with any other word between ("minden második", "every two") it is another frequency.
+ */
+const EVERY = "(?:minden|every|each)";
+const STRESS = "(?:egyes|aldott|single)";
+const STRESSED = `(?:${STRESS} )?`;
+const PART_OF_DAY = "(?:reggel|delelott|delutan|este|ejjel|ejszaka|morning|afternoon|evening|night)";
 const PERIOD: Record<DosePeriod, RegExp> = {
-  day: /\b(?:daily|a day|per day|every day|naponta|naponkent|napi|napjaban|minden ?nap\w*|minden (?:reggel|este)|(?:reggel|este)n?(?:kent|te))\b|\/\s*(?:day|nap)\b/,
-  week: /\b(?:weekly|a week|per week|every week|hetente|hetenkent|heti|minden heten)\b|\/\s*(?:week|het)\b/
+  day: new RegExp(
+    `\\b(?:daily|nightly|a day|per day|naponta|naponkent|napi|napjaban|mindennap[a-z]*|${EVERY} ${STRESSED}(?:nap[a-z]*|day|${PART_OF_DAY})|${PART_OF_DAY}[aeo]?n(?:kent|te)|nap mint nap|naprol napra|day after day)\\b|\\/\\s*(?:day|nap)\\b`
+  ),
+  week: new RegExp(`\\b(?:weekly|a week|per week|hetente|hetenkent|heti|${EVERY} ${STRESSED}(?:heten|week))\\b|\\/\\s*(?:week|het)\\b`)
 };
-/** How often, said in no count and no period of a dose. */
+/** How often, said in no count of times and no period of a dose. */
 const SOME_OTHER_WAY = new RegExp(
-  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|minden masnap|minden \\d{1,2}\\.?(?: (?:nap|het)|\\s*$)|felhetente|havonta|havi|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
-    "|minden (?:etetes|vizcser)[a-z]*|[a-z]+sz[eo]r egy (?:nap|het)|every (?:other|second)|(?:more|less) often)"
+  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|felhetente|havonta|havi|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
+    `|${EVERY} ${STRESSED}(?:masnap|\\d{1,2}\\.?\\s*$|(?:etetes|vizcser|ora|honap|hetveg|hour|month|weekend)[a-z]*)|${EVERY} (?!${STRESS} )[a-z\\d]+\\.? (?:nap(?:on|ja|jan)?|het(?:en)?|ora(?:ban)?|honap(?:ban)?|days?|weeks?|hours?|months?|${PART_OF_DAY}s?)\\b` +
+    `|(?!egy )${N} (?:egymast koveto |egymas utani |consecutive )?(?:nap(?:on|jan|ig)\\b(?! (?:belul|alatt))|nap mulva|days\\b)|alternate days?|[a-z]+sz[eo]r egy (?:nap|het)|(?:more|less) often)`
 );
 /** "Hétfőn és pénteken add", "Hétvégén add", "Sűrűn adagold"; the opening hours have such a day too, but nothing is given in them. */
-const ON_SOME_DAYS = /\b(?:(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap|hetkoznap|hetveg)[a-z]*|surun|ritkan|folyamatosan)\b/;
-const GIVES = /\b(?:ad[dj]|adhat|adagol|tegy|onts|csepp|hasznal)/;
-const isMorningAndEvening = (s: string): boolean => /\breggel/.test(s) && /\beste/.test(s) && !/\breggel[a-z]* vagy este|\beste[a-z]* vagy reggel/.test(s);
+const ON_SOME_DAYS = /\b(?:(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap|hetkoznap|hetveg)[a-z]*|surun|ritkan|folyamatosan(?! adagolhato))\b/;
+/** "Adjuk fel a csomagot" gives nothing. */
+const GIVES = /\b(?:ad[dj](?!u?[kn]a?k? (?:fel|at)\b)|adhat|adagol|tegy|onts|csepp|hasznal)/;
+/** "Reggel és este", "délelőtt és délután add"; "reggel vagy este" is once. */
+const isTwiceADay = (s: string): boolean => {
+  const parts = new Set<string>(s.replace(/\b([a-z]+) vagy (?:reggel|delelott|delben|delutan|este|ejjel|ejszaka)/g, "$1").match(/\b(?:reggel|delelott|delben|delutan|este|ejjel|ejszaka)/g) ?? []);
+  return parts.size > 1 && ((parts.has("reggel") && parts.has("este")) || GIVES.test(s));
+};
 
 const oftenOf = (times: string): string | null => {
   const [from, to, more] = (times.match(/\d+|once|twice|egy|ketto|ket|harom|negy|ot|hat|het|nyolc|kilenc|tiz/g) ?? []).map((word) => NUMBERS.get(word) ?? Number(word));
@@ -72,13 +88,16 @@ export function readFrequency(sentence: string, names: readonly string[]): { tex
   const found = [...folded.matchAll(BESIDE_ITS_PERIOD)];
   const rest = folded.replace(BESIDE_ITS_PERIOD, " ");
   // "egyszer" alone is no other frequency, unless a count is said too
-  const left = (rest.match(ANY_TIMES) ?? []).filter((times) => (found.length > 0 || oftenOf(times) !== "1") && !(/^\d+x$/.test(times) && names.some((name) => fold(name).split(/\s+/).includes(times))));
-  if (found.length > 1 || left.length > 0 || SOME_OTHER_WAY.test(rest) || isMorningAndEvening(rest) || (ON_SOME_DAYS.test(rest) && GIVES.test(rest))) return { text: sentence, often: null };
+  const isInAName = (times: string) => /^\d+\s*[x\u00d7]$/.test(times) && names.some((name) => fold(name).match(/(?<!\d)\d+\s*[x\u00d7]/g)?.includes(times));
+  const left = (rest.match(ANY_TIMES) ?? []).filter((times) => (found.length > 0 || oftenOf(times) !== "1") && !isInAName(times));
+  if (found.length > 1 || left.length > 0 || SOME_OTHER_WAY.test(rest) || isTwiceADay(rest) || (ON_SOME_DAYS.test(rest) && GIVES.test(rest))) return { text: sentence, often: null };
   if (found.length === 0) return { text: sentence };
   const [match] = found;
   const often = oftenOf((match![2] ?? match![3] ?? match![5])!);
   const period: DosePeriod = /^(?:nap|dai|(?:a|per|every) day|day)/.test((match![1] ?? match![4] ?? match![6])!) ? "day" : "week";
-  const text = written.slice(0, match!.index) + (period === "day" ? "naponta" : "hetente") + written.slice(match!.index + match![0].length).replace(/\s+alkalmank[eé]nt(?!\p{L})/iu, "");
+  // "napi 2×0,5 ml": the period word stays a word of its own
+  const after = written.slice(match!.index + match![0].length).replace(/^(?=[\p{L}\d])/u, " ");
+  const text = written.slice(0, match!.index) + (period === "day" ? "naponta" : "hetente") + after;
   return { text: text.replace(/\s+alkalmank[eé]nt(?!\p{L})/iu, ""), period, often };
 }
 
@@ -86,15 +105,15 @@ export function readFrequency(sentence: string, names: readonly string[]): { tex
  * WHAT IS MEASURED OR CHANGED EVERY WEEK beside a dose: "Hetente mérd a KH-t", "Hetente 10% vízcsere ajánlott". Every word of it is on the list, so "Vízcserénél hetente háromszor" and "a
  * méréskor naponta add" are not taken for it.
  */
-const IS_MEASURED = /\b(?:mer(?:d|j|jed|ni|ese)|ellenoriz\w*|figyeld|teszteld|cserelj|cserelni|vizcsere)\b/;
+const IS_MEASURED = /\b(?:mer(?:d|j|jed|ni|ese)|ellenoriz\w*|figyeld|teszteld|cserelj|cserelni|vizcseret?|tisztitsd)\b/;
 const OF_MEASURING = new RegExp(
   `^(?:${N}|az?|es|is|ha|de|erdemes|ajanlott|javasolt|ajanljuk|rendszeresen|legalabb|kozben|mellette|emellett|kerlek|napi|naponta|heti|hetente|minden|nap|heten|alkalommal|x|sz[eo]r|[a-z]+sz[eo]r
-  |mer(?:d|j|jed|ni|ese)|ellenoriz(?:d|ni|z)|figyeld|teszteld|cserelj|cserelni|vizcseret?|viz(?:et)?|vizertek(?:ek|eket|eit|eket)?|ertek(?:ek|eket|eit)?|szint(?:et|jet)?|kh|ca|mg|ph|no|po
-  |nitrat|foszfat|kalcium|magnezium|sotartalm|sotartalom|homerseklet|karbonatkemenyseg|t|ot|et|at|(?:akvarium|medence|rendszer)(?:od|ed|odban|edben)?)(?:o?t|et|at)?$`.replace(/\s*\n\s*/g, "")
+  |mer(?:d|j|jed|ni|ese)|ellenoriz(?:d|ni|z)|figyeld|teszteld|cserelj|cserelni|vegez(?:z|ni)|tisztitsd|os|vizcseret?|viz(?:et)?|lehabzo|uveg|szuro|szivattyu|adagolopumpa|vizertek(?:ek|eket|eit|eket)?|ertek(?:ek|eket|eit)?|szint(?:et|jet)?|kh|ca|mg|ph|no|po
+  |(?:nitrat|foszfat|kalcium|magnezium)(?:szint)?|sotartalm|sotartalom|homerseklet|karbonatkemenyseg|t|ot|et|at|(?:akvarium|medence|rendszer)(?:od|ed|odban|edben)?)(?:[aeo]?t)?$`.replace(/\s*\n\s*/g, "")
 );
 const isOfMeasuring = (folded: string): boolean => IS_MEASURED.test(folded) && (folded.match(/[a-z]+/g) ?? []).every((word) => OF_MEASURING.test(word));
 
-/** Beside a confirmed dose: does the sentence say another frequency than that of every dose told? */
+/** Does the sentence, a dose sentence itself or one beside it, say another frequency than that of every one of these doses? */
 export function saysAnotherFrequency(sentence: string, doses: readonly DoseFrequency[], names: readonly string[]): boolean {
   const folded = fold(sentence);
   if (isOfMeasuring(folded)) return false;

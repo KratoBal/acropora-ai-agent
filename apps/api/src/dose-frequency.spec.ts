@@ -52,13 +52,25 @@ describe("the recorded frequency of a dose", () => {
     // one or three times is not "one to three"
     assert.deepEqual(["heti 1–3 alkalommal", "heti 1 vagy 3 alkalommal"].map((often) => isOut(`${C}, ${often}.`, snow(", 1-3/week"))), [true, false]);
   });
+  /* THREE RULES (barracuda on #198): "every" and a unit of time, a part of the day with an ending of repetition, and a count of days. RED IF one of them is read beside the dose only, or not at all. */
+  const EVERY_DAY = ["minden reggel", "minden este", "mindennap", "minden egyes nap", "minden áldott nap", "nap mint nap", "napról napra", "reggelente", "reggelenként", "esténként", "éjszakánként", "éjjelente", "minden éjjel", "minden éjszaka", "a hét minden napján", "each day", "every morning", "each morning", "every night", "nightly"];
+  const OTHER_DAYS = ["délelőtt és délután", "a hét három napján", "a hét 5 napján", "öt napon át", "5 napon keresztül", "három egymást követő napon", "every two days", "every 2 days", "every third day", "on alternate days", "minden órában", "minden hónapban", "minden hónap elején", "minden hétvégén", "minden etetéskor"];
+  const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+  it("is not said otherwise in the dose's own sentence, or beside it, in any words", () => {
+    for (const other of [...EVERY_DAY, ...OTHER_DAYS, "×2", "x 2", "2x"])
+      for (const answer of [`${C}, heti 1–2 alkalommal, ${other}.`, `${C}, heti 1–2 alkalommal. ${capital(other)} add.`]) assert.equal(isOut(answer, snow(", 1-2/week")), false, answer);
+    for (const other of [...EVERY_DAY, ...OTHER_DAYS]) assert.equal(isOut(`${capital(other)}: a Coral Snow Plus adagja 100 literre 1 ml, heti 1–2 alkalommal.`, snow(", 1-2/week")), false, other);
+    // every day is the frequency of a daily dose, any other days are not
+    assert.deepEqual(EVERY_DAY.filter((every) => !isOut(`${A}. ${capital(every)} add.`, daily)), []);
+    assert.deepEqual(OTHER_DAYS.filter((other) => isOut(`${A}. ${capital(other)} add.`, daily)), []);
+  });
   it("is not said otherwise in a sentence beside the dose", () => {
     for (const text of [
       "Naponta is adhatod.", "Hetente háromszor is adhatod.", "Hetente add.", "Ez a heti adag.", "Napi használatra is jó.", "Minden második nap jobb.", "Másnaponta add.", "Három naponta add.", "Félhetente add.", "Gyakrabban is adhatod.", "Kétszer add.", "Heti 1–2 alkalommal, később hetente háromszor add.",
       "Hétfőn, szerdán és pénteken add.", "Hétvégén add.", "Sűrűn adagold.", "Esténként add.", "Minden 3. nap add.", "Reggel és este add.", "Minden vízcsere után add.", "Vízcserénél hetente háromszor.", "A méréskor naponta add.", "Use it daily."
     ])
       for (const answer of [`${C}, heti 1–2 alkalommal. ${text}`, `${text} ${C}, heti 1–2 alkalommal.`]) assert.equal(withoutDoseTalk(answer, snow(", 1-2/week")).result.ok, false, answer);
-    for (const text of ["Heti 1–2 alkalommal elég.", "Hetente mérd a KH-t.", "Hetente kétszer mérd a nitrátot és a foszfátot.", "Hetente 10% vízcsere ajánlott.", "Szombaton 9 és 13 óra között vagyunk nyitva.", "Az ára 9 900 Ft, raktáron van."])
+    for (const text of ["Heti 1–2 alkalommal elég.", "Hetente mérd a KH-t.", "Hetente kétszer mérd a nitrátot és a foszfátot.", "Hetente 10% vízcsere ajánlott.", "Hetente végezz 10%-os vízcserét.", "Hetente mérd a KH-, kalcium- és magnéziumszintet.", "Hetente tisztítsd a lehabzót.", "Hétfőn adjuk fel a csomagot.", "3 napon belül megérkezik.", "Szombaton 9 és 13 óra között vagyunk nyitva.", "A bolt délelőtt 9 és délután 5 között van nyitva.", "Az ára 9 900 Ft, raktáron van."])
       for (const answer of [`${C}, heti 1–2 alkalommal. ${text}`, `${text} ${C}, heti 1–2 alkalommal.`]) assert.equal(isOut(answer, snow(", 1-2/week")), true, answer);
     // another found product is given daily; its dose is not told here
     const both: ProductSearchOutcome = { ok: true, result: { askedFor: [SNOW], hits: [hit(SNOW, "1 ml/100 L, 1-2/week"), hit(AMIN, "0.5 ml/100 L/day")] } };
@@ -68,19 +80,20 @@ describe("the recorded frequency of a dose", () => {
 
 describe("a dose with no recorded frequency", () => {
   it("goes out as before, and once a day is that same dose", () => {
-    for (const text of [`${A}.`, `${A}. Ez a napi adag.`, `${A}. Naponta adagold.`, `${A}. Hetente kétszer mérd a KH-t.`, "Az AMIN adagja naponta egyszer 0,5 ml 100 literre."]) assert.equal(isOut(text, daily), true, text);
+    for (const text of [`${A}.`, `${A}. Ez a napi adag.`, `${A}. Naponta adagold.`, `${A}. Hetente kétszer mérd a KH-t.`, `${A}. Az AMIN egy folyamatosan adagolható aminosav-keverék.`, `${A}. Reggel vagy este add.`, "Az AMIN adagja naponta egyszer 0,5 ml 100 literre."]) assert.equal(isOut(text, daily), true, text);
     assert.equal(isOut(`${C} hetente.`, snow("/week")), true);
     // and one recorded as once a week is the same dose as well
     for (const often of ["hetente", "hetente egyszer", "heti 1 alkalommal"]) assert.equal(isOut(`${C}, ${often}.`, snow(", 1/week")), true, often);
   });
   it("gets none invented", () => {
     for (const text of [
-      "Az AMIN adagja naponta kétszer 0,5 ml 100 literre.", "Az AMIN adagja 0,5 ml 100 literre, naponta 1-2 alkalommal.", `${A}, reggel és este.`, `${A}. Naponta kétszer add.`, `${A}. Hetente háromszor add.`, `${A}. Reggel és este add.`, `${A}. Másnaponta elég.`
+      "Az AMIN adagja naponta kétszer 0,5 ml 100 literre.", "Az AMIN adagja napi 2*0,5 ml 100 literre.", "Az AMIN adagja napi 2 * 0,5 ml 100 literre.", "Az AMIN adagja napi 2×0,5 ml 100 literre.", "Az AMIN adagja napi 2x0,5 ml 100 literre.", "Az AMIN adagja 0,5 ml 100 literre, naponta 1-2 alkalommal.", `${A}, reggel és este.`, `${A}. Naponta kétszer add.`, `${A}. Hetente háromszor add.`, `${A}. Reggel és este add.`, `${A}. Másnaponta elég.`
     ])
       assert.equal(isOut(text, daily), false, text);
     assert.equal(isOut(`${C}, heti 1–2 alkalommal.`, snow("/week")), false);
   });
   it("the strength in a product's name is no frequency", () => {
+    for (const name of ["Teszt Csepp 4x250 ml", "Teszt Csepp 4 x 250 ml"]) assert.equal(isOut(`A ${name} adagja naponta 0,5 ml 100 literre.`, found(name, "0.5 ml/100 L/day")), true, name);
     const strontium = "Triton Strontium 10x 100ml - sűrített oldat";
     assert.equal(isOut("A Triton Strontium 10x adagja naponta 0,5 ml 100 literre.", found(strontium, "0.5 ml/100 L/day")), true);
     for (const text of ["A Triton Strontium 10x adagja naponta 3x 0,5 ml 100 literre.", "A Triton Strontium 10x adagja naponta 0,5 ml 100 literre. 3x is mehet."]) assert.equal(isOut(text, found(strontium, "0.5 ml/100 L/day")), false, text);
