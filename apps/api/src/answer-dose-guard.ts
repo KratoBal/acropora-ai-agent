@@ -865,7 +865,8 @@ function whoseDose(all: readonly string[], index: number, holders: readonly stri
   });
   return goesOn ? "another's" : "its own";
 }
-const wordsIn = (name: string): Set<string> => new Set(fold(name).match(/[a-z]+/g) ?? []);
+/** Not the units: the "ml" of every dose would tell a liquid from its powder. */
+const wordsIn = (name: string): Set<string> => new Set(fold(name).match(/[a-z]{3,}/g) ?? []);
 
 export function guardAnswerDoses(
   answer: string,

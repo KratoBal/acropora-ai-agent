@@ -1265,6 +1265,8 @@ describe("the dose of another product", () => {
     const outcome = found("Aqua Biotica Nori kék 50ml", ["Aqua Biotica Nori zöld 50ml"]);
     assert.equal(guardAnswerDoses(`Az Aqua Biotica Nori kék adagja ${N}.`, outcome).ok, true);
     assert.equal(guardAnswerDoses(`Az Aqua Biotica Nori adagja ${N}.`, outcome).ok, false);
+    // a liquid and its powder: the "ml" of the dose does not tell which
+    assert.equal(guardAnswerDoses(`A Triton Magnesium adagja ${N}.`, found("Triton Magnesium 1000 ml", ["Triton Magnesium Mg 1000g"])).ok, false);
   });
 
   const STOPS = [
