@@ -96,7 +96,7 @@ const DOSE_SENTENCE_WORDS = new Set(
   javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott cimke cimkeje cimken cimkejen szereplo
   gyarto gyartoi gyartoja oldala dokumentuma ajanlas ajanlasa ajanlott javasolt javaslat javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
   ft liter literre literhez literenkent ml csepp viz vizhez akvariumvizre akvariumvizhez akvariumvizenkent akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
-  eseten is mennyisegben ajanlottan vonatkozik ervenyes
+  eseten is mennyisegben ajanlottan vonatkozik ervenyes kozvetlenul adagolando
   sps lps koralltap aminosav`
     .split(/\s+/)
     .filter(Boolean)
@@ -240,7 +240,7 @@ export function saysInFull(text: string, name: string): boolean {
 }
 
 /** The water and the corals the dose is for, with their endings; "vízteszt" and "korallragasztó" are none of them. */
-const WHAT_GETS_IT = /^(?:(?:akvarium)?viz|(?:tengeri)?akvarium|(?:tenger|sos)viz|korall|korallok)(?:re|ra|hez|hoz|ben|ban|ed|od|edhez|odhoz|nel|nal|nek|nak|enkent|onkent)?$/;
+const WHAT_GETS_IT = /^(?:(?:akvarium)?viz|(?:tengeri)?akvarium|(?:tenger|sos)viz|korall|korallok)(?:re|ra|hez|hoz|ba|be|ben|ban|ed|od|edhez|odhoz|nel|nal|nek|nak|enkent|onkent)?$/;
 /** The same in English, for whoever asks in it: "The dose of ... is 0.5 ml per 100 l daily". */
 const IN_ENGLISH = /^(?:the|of|is|for|per|in|to|s|dose|dosage|daily|weekly|day|week|every|once|add|use|water|aquarium|according|manufacturer|recommended)$/;
 /** Is every word of the sentence one a dose sentence is made of, or a word of these products? Another product in small letters is neither ("az AMIN és az energy adagja"). */
@@ -250,14 +250,16 @@ export function saysOnlyADoseOf(written: string, names: readonly string[]): bool
 }
 
 /** What a product is for, after "a" and "és" in a sentence that describes it: "ami a színekre, növekedésre és regenerációra van kihegyezve", "aminosav- és vitaminkomplex". */
-const DESCRIBED = /^(?:szin|novekedes|regeneracio|korall|polip|vitamin|nyomelem|asvany|taplalas|egeszseg|tapanyag|akvarium|rendszer|sps|lps|brutto|ar(?:a|at)?$|aktualis|jelenleg)/;
+const DESCRIBED = /^(?:szin|novekedes|regeneracio|korall|polip|vitamin|nyomelem|asvany|taplalas|egeszseg|tapanyag|akvarium|rendszer|sps|lps|brutto|ar(?:a|at)?$|aktualis|jelenleg|keszlet|raktar|rendelhet|kaphat|elerhet)/;
 /** The "A" of "Component A" is no article. */
 const SERIES_MARK = /(?<=[\p{L}\d] )\p{Lu}(?![\p{L}\d])/gu;
 /** Beside the product the sentence tells of, another in small letters: "Az AMIN jó, de az energy is", "3a és 3b": where a name may stand, there is a word we do not know. */
 export function mayTellOfAnother(sentence: string, names: readonly string[]): boolean {
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
-  return [...fold(sentence.replace(SIZE, " ").replace(SERIES_MARK, " ")).matchAll(/(?<![a-z0-9])(?:az?|es|vagy|meg|illetve|valamint|mint|plusz)\s+(?=(\d*[a-z][a-z0-9]*))/g)].some(
-    ([, word]) => !DOSE_SENTENCE_WORDS.has(word!) && !DESCRIBED.test(word!) && !own.some((name) => isFormOf(name, word!))
+  const isKnown = (word: string) => DOSE_SENTENCE_WORDS.has(word) || own.some((name) => isFormOf(name, word));
+  return [...fold(sentence.replace(SIZE, " ").replace(SERIES_MARK, " ")).matchAll(/(?<![a-z0-9])(?:az?|es|vagy|meg|illetve|valamint|mint|plusz)\s+(?=(\d*[a-z][a-z0-9]*)(?:\s+(\d*[a-z][a-z0-9]*))?)/g)].some(
+    // "a vitaminos energy", "az aktuális energy": an adjective, and the name after it
+    ([, word, next]) => !isKnown(word!) && (!DESCRIBED.test(word!) || (/(?:os|es|as|is)$/.test(word!) && next !== undefined && !isKnown(next) && !DESCRIBED.test(next)))
   );
 }
 
@@ -271,11 +273,62 @@ export function saysOneOfTheOthers(sentence: string, others: readonly string[], 
   });
 }
 /** A capital inside the sentence that is neither these products' nor a usual abbreviation: another product nobody found. */
-const USUAL_CAPITALS = /^(?:sps|lps|kh|ph|ro|no|po|ca|mg|uv|led|ft|fixed|acropora)$/;
+const USUAL_CAPITALS = /^(?:sps|lps|kh|ph|ro|no|po|ca|mg|uv|led|ft|fixed|acropora|sutyerak)$/;
 export function hasAnUnknownName(written: string, names: readonly string[]): boolean {
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  // "a Triton teszttel ellenőrizheted a nitrátot"
+  const aTest = /(?<!\p{L})\p{L}*teszt/iu.test(written);
   return [...withoutWrittenOut(written).matchAll(/\p{L}+/gu)].slice(1).some(([word]) => {
     const folded = fold(word);
-    return /^\p{Lu}/u.test(word) && !DOSE_SENTENCE_WORDS.has(folded) && !USUAL_CAPITALS.test(folded) && !own.some((name) => isFormOf(name, folded));
+    return /^\p{Lu}/u.test(word) && !(aTest && MAKERS.has(folded)) && !DOSE_SENTENCE_WORDS.has(folded) && !USUAL_CAPITALS.test(folded) && !own.some((name) => isFormOf(name, folded));
+  });
+}
+
+/**
+ * WHAT A SENTENCE MAY SAY OF ANOTHER PRODUCT beside a dose (barracuda on #194; acrobot 81337): what it is, its price and stock, and that we do not know its dose or where it stands. A list
+ * of the words that pass a dose on ("ennyi", "így is", "a fele") always missed one, so this is the closed one: with any other word the answer stops.
+ */
+const OF_ANOTHER = new Set(
+  `a az es is egy de meg pedig viszont illetve valamint vagy ami amely jo valasztas masik koralloknak korallokhoz szamara valo szant keszult tartalmazo koncentralt folyekony premium
+  ar ara brutto netto ft huf forint jelenleg aktualis most van nincs keszleten raktaron kaphato rendelheto elerheto nalunk boltban webshopban
+  ml g kg l liter db kiszereles kiszerelesben kiszerelesu nem termek`
+    .split(/\s+/)
+    .filter(Boolean)
+);
+const WHAT_IT_IS = /^[a-z]*(?:tap|kiegeszito|keverek|koncentratum|komplex|koktel|keszitmeny|formula|eleseg|eledel|adalek|aminosav|vitamin|nyomelem|potlo)(?:ok|ak|ek)?(?:at|et|t)?$/;
+/** With these its dose may be spoken of. */
+const NOT_KNOWN = /^(?:cimke[a-z]*|kolleg[a-z]*|tudom|tudjuk|latom|latjuk|ismerem|szerepel|talalom|talalod|talalhato|megtalalod|kerdezd|nezd|adat|adatunk|adatot)$/;
+const ITS_DOSE = /^(?:adag(?:ja|jat|ot|olasa|olasat|olasahoz|olasarol|olast)?|pontos|kerlek|meg|gyartoi)$/;
+/** "Az Energynél", "az Energyre": not the product, but something said for it as well. */
+const isForIt = (word: string): boolean => /(?:b[oe]l|n[ae]l|r[ae]|h[oe]z|v[ae]l|nak|nek|ert)$/.test(fold(word)) || /é$/iu.test(word);
+export function saysOnlyWhatAnotherIs(written: string, others: readonly string[], names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  const theirs = others.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  const words = [...written.matchAll(/\p{L}+/gu)].map(([word]) => word);
+  const isUnknown = words.some((word) => NOT_KNOWN.test(fold(word)));
+  let content = 0;
+  return (
+    words.every((word, at) => {
+      const plain = fold(word);
+      if (OF_ANOTHER.has(plain)) return (content += /^(?:az?|es|is|de|meg|pedig|viszont|nem|van|most|jo)$/.test(plain) ? 0 : 1), true;
+      if (WHAT_IT_IS.test(plain) || (isUnknown && (NOT_KNOWN.test(plain) || ITS_DOSE.test(plain)))) return content++, true;
+      if (own.some((name) => isFormOf(name, plain))) return true;
+      if (theirs.includes(plain)) return true;
+      const isName = theirs.some((name) => isFormOf(name, plain)) || (at > 0 && /^\p{Lu}/u.test(word));
+      return isName && (isUnknown || !isForIt(word));
+    }) && content > 0
+  );
+}
+
+/** After the article a word we do not know, "for" it or "of" it: "az energynél", "az energyből". The usual ones are what the dose is given to, or when. */
+const USUAL_AFTER_AN_ARTICLE = /^(?:adag|gyarto|forgalmaz|termek|cimke|flakon|uveg|hasznalat|kezd|kesobb|elso|kovetkezo|vizcser|etetes|medence|akvari|rendszer|aramlas|viz|napi|heti|megadott|fenti|teljes|dozis|leiras|utmutat|teszt|mer(?:es|t)|sajat|kisebb|nagyobb|kezdet|vilagit|lampa|lehabzo|sump)/;
+export function saysItForAnUnknown(written: string, names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  return [...written.matchAll(/(?<!\p{L})(?:az?|for)\s+(?=(\p{L}+))/giu)].some(([, word]) => {
+    const plain = fold(word!);
+    return (
+      isForIt(word!) && !DOSE_SENTENCE_WORDS.has(plain) && !DESCRIBED.test(plain) && !USUAL_CAPITALS.test(plain) && !USUAL_AFTER_AN_ARTICLE.test(plain) && !WHAT_IT_IS.test(plain) &&
+      !own.some((name) => isFormOf(name, plain))
+    );
   });
 }

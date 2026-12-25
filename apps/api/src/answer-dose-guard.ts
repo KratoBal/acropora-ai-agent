@@ -1,5 +1,5 @@
 import {
-  hasAnUnknownName, hasNoSubjectOfItsOwn, mayTellOfAnother, namesProduct, saysAnyOf, saysInFull, saysOneOfTheOthers, saysOnlyADoseOf, speaksOnlyOf
+  hasAnUnknownName, hasNoSubjectOfItsOwn, mayTellOfAnother, namesProduct, saysAnyOf, saysInFull, saysItForAnUnknown, saysOneOfTheOthers, saysOnlyADoseOf, saysOnlyWhatAnotherIs, speaksOnlyOf
 } from "./product-name-words.js";
 import { isSameProduct } from "./product-pack.js";
 import type { ProductSearchOutcome } from "./product-search.js";
@@ -812,18 +812,21 @@ export type DoseGuardResult =
       sentence: string;
     };
 
-/** A sentence that gives the dose on: "Az energyé is ennyi", "Ez az Energy adagja", "Az energyt is így adagold", "Ez az energyre is igaz". */
-const GIVES_IT_ON = /\b(?:(?:ugyan)?(?:ennyi|annyi)\w*|ugyan(?:igy|ugy|ilyen|olyan|az|ez|csak)\w*|szinten|hasonlo\w*|azonos\w*|megegyez\w*|egyforma\w*|is (?:igy|ez|igaz|ervenyes|vonatkoz\w*)|ez (?:igaz|ervenyes|vonatkoz\w*)|igy (?:is|ad\w*|hasznal\w*))\b|\bez\b.*\b(?:adagja|adagolasa|dozisa)\b/;
-/** Beside another product's name: its dose is spoken of, */
-const OF_ITS_DOSE = /\b(?:adag\w*|dozis\w*|naponta|hetente|napi|heti|adj\w*|igy)\b|\bis\W*$/;
-/** unless it says that we do not know it, or where it stands. */
-const NOT_KNOWN = /\b(?:cimke\w*|kolleg\w*|nem (?:tud\w*|lat\w*|ismer\w*|szerepel\w*|talal\w*)|nincs)\b/;
+/** A sentence that gives the dose on without a name we know: "Az energyé is ennyi", "Ez az energy adagja", "Mindkettőre igaz", "A másiknál is ennyi". Every word of it has to be known. */
+const GIVES_IT_ON =
+  /\b(?:(?:ugyan)?(?:ennyi|annyi)\w*|ugyan(?:igy|ugy|ilyen|olyan|az|ez|csak)\w*|szinten|szintugy|detto|same|hasonlo\w*|azonos\w*|(?:meg)?egyez(?:ik|nek|o)\w*|(?:pont|eppen|pontosan) ilyen|egyforma\w*|is (?:igy|ez|igaz|ervenyes|vonatkoz\w*)|ez (?:igaz|ervenyes|vonatkoz\w*)|igy (?:is|ad\w*|hasznal\w*)|mindket\w*(?! kiszereles)|mindharom\w*|mindegyik\w*(?! kiszereles)|masik(?:nal|ra|bol|hoz|e|at|rol))\b|\bez\b.*\b(?:adagja|adagolasa|dozisa)\b/;
+/** "Ezt hasonlóan írja a gyártó is", "Nagyobb akváriumnál ugyanígy, 100 literenként számolj": the same dose again, when nothing else is in the sentence. */
+const SAID_AGAIN = /\b(?:hasonloan|ugyanigy|szamolj|szamold|nagyobb|kisebb)\b/g;
+const A_KIND = /\b(?:koralltap|aminosav|sps|lps)\w*/;
+/** Said for a word we do not know ("az energynél"), one of these gives the dose on. */
+const POINTS_BACK =
+  /\b(?:ez\w*|enn[ey]\w*|ettol|ekkora\w*|akkora\w*|ilyen|egyez\w*|mennyiseg\w*|mertek\w*|dupla\w*|duplaz\w*|fele|felet|harmad\w*|ketszer\w*|haromszor\w*|eleg|alkalmazhato|kovet\w*|tart(?:s|sd|hat\w*)|se[mn]?|sincs)\b/;
 
 /**
  * WHOSE IS A CONFIRMED DOSE (acrobot 80673; card 2cb451f5)? It leaves only as the dose of a product that has it, said in full (`saysInFull`):
  *  - in its own sentence, and then every other word there is one a dose sentence is made of, so another product in small letters stops it without anybody knowing its name; or
  *  - in the nearest sentence above that has a subject, when its own has none. Farther than a heading away, or with no such sentence, only the product the customer named has it.
- * And no other sentence may give it on to another product, before it or after it.
+ * And no other sentence may give it on, before it or after it: one that names another product says only what that is (`saysOnlyWhatAnotherIs`).
  */
 function whoseDose(all: readonly string[], index: number, holders: readonly string[], found: readonly string[], askedFor: readonly string[], read: Map<string, boolean>): "its own" | "another's" | "nobody's" {
   const raw = all[index]!;
@@ -860,8 +863,9 @@ function whoseDose(all: readonly string[], index: number, holders: readonly stri
   const goesOn = all.some((text, at) => {
     if (at === index) return false;
     const plain = fold(text).replace(EMPHASIS, "");
-    if (GIVES_IT_ON.test(plain) && !(isOnlyOf(text) && saysOnlyADoseOf(text, holders))) return true;
-    return at > index && ((!isNamedHere && at === index + 1) || (OF_ITS_DOSE.test(plain) && !NOT_KNOWN.test(plain))) && saysAnother(text);
+    if (GIVES_IT_ON.test(plain) && !(isOnlyOf(text) && saysOnlyADoseOf(text, holders)) && (A_KIND.test(plain) || !saysOnlyADoseOf(plain.replace(SAID_AGAIN, " "), holders))) return true;
+    // right after a dose that names nobody, whoever is named is taken for its owner
+    return (saysAnother(text) && ((!isNamedHere && at === index + 1) || !saysOnlyWhatAnotherIs(text, others, holders))) || (POINTS_BACK.test(plain) && saysItForAnUnknown(text, holders));
   });
   return goesOn ? "another's" : "its own";
 }
