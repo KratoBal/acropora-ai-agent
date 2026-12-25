@@ -55,8 +55,10 @@ const QUESTION_WORDS = new Set(
 const TANK = "(?:akvarium|medence|rendszer|viz)(?:[aeo]?m|[ue]?nk|[aeo]?k)?";
 const WATER = /(?<![a-z0-9.,])\d+(?:[ .]000)*(?:[.,]\d+)?\s*(?:l|liter)(?:-?es(?:em|ed|unk)?)?-?(?:re|hez|enkent|be|ben|nel)(?![a-z])/;
 /** "200 literes akváriumom van, mennyi AMIN-t adjak?", "Az akváriumom kb. 200 literes": their own tank, told before the question, is neither a size nor a product (2026-12-25). "Kell egy 200 literes akvárium" may be one. */
-const MY_TANK = "(?:akvarium|medence|rendszer)(?:[aeo]?m|[ue]?nk)(?![a-z])(?:\\s+van(?![a-z]))?";
-const HOW_MANY_LITRES = "(?<![a-z0-9.,])\\d+(?:[ .]000)*(?:[.,]\\d+)?\\s*(?:l|liter|literes)(?:-?es)?(?![a-z])";
+const MY_TANK = "(?:(?:akvarium|medence|rendszer)(?:[aeo]?m|[ue]?nk)(?:ban|ben)?|viz(?:em|unk))(?![a-z])(?:\\s+(?:van|merete|terfogata)(?![a-z]))?";
+/** "Kétszáz", "százhúsz": from ten up. */
+const COUNTED = "(?=[a-z])(?:(?:ket|harom|negy|ot)?ezer)?(?:(?:ket|harom|negy|ot|hat|het|nyolc|kilenc)?szaz)?(?:tiz|husz|harminc|negyven|otven|hatvan|hetven|nyolcvan|kilencven)?(?<=[a-z]{3})";
+const HOW_MANY_LITRES = `(?<![a-z0-9.,])(?:\\d+(?:[ .]\\d{3})*(?:[.,]\\d+)?|${COUNTED})\\s*(?:l|liter|literes)(?:-?es)?(?![a-z])(?:\\s+viz(?:\\s+van)?(?![a-z]))?`;
 const OWN_TANK = new RegExp(`${HOW_MANY_LITRES}\\s+(?:(?:az?|tengeri|korallos)\\s+)?${MY_TANK}|(?<![a-z])${MY_TANK}\\s+(?:(?:kb\\.?|korulbelul|netto|brutto)\\s+)?${HOW_MANY_LITRES}`);
 const NO_SIZE = [
   new RegExp(OWN_TANK, "g"),
