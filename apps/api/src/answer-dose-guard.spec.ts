@@ -1540,7 +1540,7 @@ describe("a confirmed dose beside the customer's own litres", () => {
     for (const text of [
       "Szívesen segítek neked mást is keresni.", "Miben segíthetek még neked?", "Hány literes az akváriumod?", "Írd meg, mekkora az akváriumod!", "Milyen korallok vannak az akváriumodban?", "Figyeld az akváriumod vízértékeit.",
       "A 200 literes akváriumodhoz a gyártó adagját tudom mondani.", "For your 200 litre tank we do not calculate the amount; check the label or ask a colleague.", "Ha megírod, milyen korallok vannak nálad, segítek választani.",
-      "Nálad most milyen a nitrát?", "Egy kollégánk szívesen segít neked.", "Milyen egyéb hatás érte az akváriumodat?", "Nálad mennyire párolog a víz?", "A nagyobb vízcsere több száz liter is lehet.", "A barna korall aranyosabb tónust vehet fel."
+      "Nálad most milyen a nitrát?", "Egy kollégánk szívesen segít neked.", "Rendszeresen figyeld a korallokat az akváriumodban.", "Do you have corals in your tank?", "A nagyobb vízcsere több száz liter is lehet.", "A barna korall aranyosabb tónust vehet fel."
     ])
       for (const answer of [`${DOSE} ${text}`, `${text} ${DOSE}`]) assert.deepEqual([withoutDoseTalk(answer, found).result.ok, withoutDoseTalk(answer, found).leftOut], [true, 0], answer);
   });
@@ -1558,6 +1558,16 @@ describe("a confirmed dose beside the customer's own litres", () => {
       "Kétszer ekkora adag kell.", "Két adagot adj.", "2 adag kell.", "Ebből kettőt adj.", "Ennek 2x-ese kell.", "Kétszáz literre egy.", "Negyed ml kell.", "Száz ml.", "Húsz csepp kell.", "Tizenöt csepp jár.",
       "Az adagot a tényleges vízmennyiséggel arányosan számold.", "Az akváriumodra nem kell átszámolni, a napi mennyiség kell.", "Your tank needs one ml.", "Two times that amount for you.", "Háromszor akkora mennyiség kell.",
       "Kisebb akváriumnál a felét add.", "Neked kettő kell.", "Nálad kettő.", "Az akváriumodba két üveg való.", "Nálad két pohár a jó.", "Az akváriumodhoz egy flakon a jó.", "Az akváriumodba hármat.", "Kétszáz literre a napi mennyiség való.", "Kétszáz literre is így jó.", "Neked ennyi kell.", "Nálad több kell.", "Neked fél is elég.", "Az akváriumodba egy is elég.", "Az akváriumodba belőle egy kupak kell.", "Az akváriumodba ezt a mennyiséget add.", "Nálad ez jó."
+    ])
+      for (const answer of [`${DOSE} ${text}`, `${text} ${DOSE}`]) assert.equal(withoutDoseTalk(answer, found).result.ok, false, answer);
+    // an unknown word about their tank stops (barracuda on #197, 25 of whose sentences went out by a list of the words of an amount)
+    for (const text of [
+      "Nálad a fele.", "Nálad a fele is jó.", "Neked a harmada.", "Nálad a harmada a jó.", "Az akváriumodba a negyede való.", "Nálad kétharmad.", "Nálad négyötöd.", "Nálad csökkentsd a felére.", "Nálad kettővel számolj.",
+      "Nálad eggyel számolj.", "Nálad a kettes szorzó a jó.", "Az akváriumodba egy teáskanál.", "Az akváriumodba egy mokkáskanállal.", "Az akváriumod literszámát oszd el százzal.", "Oszd el az akváriumod méretét százzal.",
+      "Az akváriumodhoz igazítsd.", "Az akváriumod méretéhez igazítsd.", "Az akváriumodba reggel és este is.", "Az akváriumodba egyszer reggel, egyszer este.", "Az akváriumodba másnaponta.", "Az akváriumodra a gyártó értéke érvényes.",
+      "Nálad a gyártó értéke a megfelelő.", "Nálad növeld.", "Nálad emeld meg.", "Nálad emelheted.", "Nálad a hatoda.", "Nálad mehet bele még.", "Nálad ugyanígy.", "Nálad is.", "Szívesen segítek, nálad emeld meg.", "Segítek neked: 2.",
+      "Milyen jó, hogy nálad a duplája is mehet?", "Fele is elég.", "Két kupak kell.", "Egy teáskanál kell.", "Dupla kell.", "Kettes szorzóval számolj.", "Egy mililiter.", "Egy fecskendőnyi kell.", "Nagyobb akváriumnál többet adj.",
+      "Számold át a saját literedre.", "Use two doses.", "Double dose.", "Your tank takes one.", "For your tank it is double.", "Kezdésnek fél adag is elég."
     ])
       for (const answer of [`${DOSE} ${text}`, `${text} ${DOSE}`]) assert.equal(withoutDoseTalk(answer, found).result.ok, false, answer);
     // and with no dose confirmed, nothing changes for the question of a tank

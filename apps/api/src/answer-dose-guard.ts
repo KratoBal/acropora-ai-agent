@@ -883,7 +883,7 @@ const wordsIn = (name: string): Set<string> => new Set(fold(name).match(/[a-z]{3
  *    multiples let "két ekkora mennyiség" and "egész ml" out;
  *  - no other sentence says a multiple, a half, or an amount written out. How OFTEN ("hetente kétszer") is none.
  */
-const THEIR_WATER = /\b(?:(?:akvarium|medence|rendszer|viz|tartaly)(?:od|ed|d|otok|etek|atok|tok|tek)[a-z]*|nalad|nalatok|neked|nektek|tied[a-z]*|tietek[a-z]*)\b/;
+const THEIR_WATER = /\b(?:(?:akvarium|medence|rendszer|viz|tartaly)(?:od|ed|d|otok|etek|atok|tok|tek)[a-z]*|nalad|nalatok|neked|nektek|tied[a-z]*|tietek[a-z]*)\b|\byour (?:tank|aquarium|system)\b/;
 const NOT_COUNTED = new RegExp(
   `^(?:az?|ez|ezt|azt|erre|arra|ebben|abban|benne|ehhez|ennek|annak|es|de|ha|hogy|vagy|illetve|is|mert|te|ti|sajat|akkora|mekkora|nem|ne|napi|heti|kb|korulbelul|netto|brutto|nevleges|tenyleges|valodi|pontos|pontosan|biztosan|l|liter[a-z]*|(?:tengeri|korallos)
   |(?:akvarium|medence|rendszer|viz|tengerviz|akvariumviz|terfogat|vizterfogat|vizmennyiseg|mennyiseg|meret)[a-z]*|adagolas[a-z]*|szolo|valo|vonatkozo|szukseges|tartozo|kell|mennyi|mennyit|szemelyre|szabott|(?:ki|at|meg)?szamol(?:juk|jak|om|unk|ok|ni|hato|asa|asat|ast)?|(?:ki|at)szamit(?:juk|om|ani)|ki|at|meg|tudjuk|tudom|tudunk|tudok|mondani|megmondani|megadni|adni|mondja
@@ -893,28 +893,35 @@ const NOT_COUNTED = new RegExp(
 );
 /** "200 literre is ez kell" is made of the same words, so it has to say too that we do not count, who helps, or which volume to go by; and "ez" only as what is not counted. */
 const REFERS = /\bnem\b.*(?:szam|mond|tud)|\b(?:cimke|kolleg|segit|ellenoriz|egyeztes|tenyleges|netto|gyarto adagjat|not calculate|label|colleague)/;
-/** "neked", "nálad", "akváriumod" alone speak of no amount: "Hány literes az akváriumod?", "Miben segíthetek még neked?" cost the dose (barracuda on #196: 28 of 781 stored sentences). A number, however it is
- * written, an amount, a giving, or a word that points back makes the sentence one about it. */
-const MAY_BE_AN_AMOUNT = /\d|\b(?:mennyiseg|adag|dozis|kell|eleg|[ea]nnyi|[ea]kkora|ez|ezt|ebbol|belole|add|adj|tegy|onts|cseppents|hasznalj|arany|egesz|jar|tobb|kevesebb|need|amount|dose)/;
 const ONES = "egy|ketto|ket|harom|negy|ot|hat|het|nyolc|kilenc";
 /** A whole number in words, "tizenöt", "kétszáz", "másfél"; never empty before a space. */
-const IN_WORDS = `\\b(?=[a-z])(?:(?:${ONES})?(?:szaz|ezer))?(?:tizen|huszon|harminc|negyven|otven|hatvan|hetven|nyolcvan|kilencven)?(?:${ONES}|tiz|husz|masfel|fel|(?:harom)?negyed|(?:ket)?harmad|egyetlen|egesz|one|two|three|half)?`;
-/** Whole words, for "hatás", "párolog" and "otthon" are none; and not "egy", the article: "egy kollégánk segít neked". */
-const SOME_OF_IT = /[\u00bc-\u00be]|\b(?:egyet|egyetlen|ketto|ket|harom|harma|negy|ot|hat|het|nyolc|kilenc|tiz|husz|szaz|ezer|fel|masfel|negyed|par|nehany|tucat)(?:t|at|et|ot)?\b/;
+const IN_WORDS = `\\b(?=[a-z])(?:(?:${ONES})?(?:szaz|ezer))?(?:tizen|huszon|harminc|negyven|otven|hatvan|hetven|nyolcvan|kilencven)?(?:${ONES}|tiz|husz|masfel|fel|(?:harom)?negyed|(?:ket)?harmad|egyetlen|egesz|dupla|one|two|three|half|double)?`;
 const LITRES_IN_WORDS = new RegExp(`(?<!\\btobb )${IN_WORDS}\\s+(?:literes|liter|litre)`);
 /** "Két adagot adj", "Kétszer ekkora adag kell", "a vízmennyiséggel arányosan számold": counted on without a unit. */
-const PORTIONS = new RegExp(`(?:${IN_WORDS}|\\d)\\s+(?:napi\\s+|heti\\s+)?adag(?!ol|hoz|ra(?![a-z]))|\\b[a-z]+sz[eo]r\\s+(?:[ea]kkora|[ea]nnyi)|\\d\\s*x-?[eo]?s|\\btimes (?:that|this|the)|\\baranyosan|\\bnem kell (?:at|ki)?szam`);
+const PORTIONS = new RegExp(`(?:${IN_WORDS}|\\d)\\s+(?:napi\\s+|heti\\s+)?adag(?!ol|hoz|ra(?![a-z]))|\\b[a-z]+sz[eo]r\\s+(?:[ea]kkora|[ea]nnyi)|\\d\\s*x-?[eo]?s|\\btimes (?:that|this|the)|\\b(?:one|two|three|half|double) doses?\\b|\\b(?:dupla|a? ?fele|harmada|negyede)(?: is)? (?:kell|eleg|jo)|\\bszorzo(?:val)?\\b|\\btobbet (?:adj|tegy|onts)|\\bszamold at|\\baranyosan|\\bnem kell (?:at|ki)?szam`);
+/**
+ * WHAT MAY BE SAID TO THEM, or about their tank, beside a dose: a question about the tank, an offer to help, and "watch your water values" ("Hány literes az akváriumod?" cost the dose, barracuda on #196).
+ * The list says what goes out: a list of the words of an amount let "nálad a hatoda" and "nálad emelheted" through (barracuda on #197), so an unknown word stops.
+ */
+const ASKS_HELPS_OR_WATCHES = /\b(?:hany literes|mekkora|milyen|miben|melyik|segit\w*|ird|irod|megirod|figyeld|ellenorizd|merd|do you have)\b/;
+const TO_THEM = new RegExp(
+  `^(?:az?|es|is|ha|hogy|meg|most|egy|mast?|szivesen|neked|nektek|nalad|nalatok|segit(?:ek|unk|hetek|hetunk)?|kolleg(?:ank|ak|aink)|keresni|talalni|valasztani|kivalasztani|eligazodni|kerlek|(?:meg)?ird|(?:meg)?irod
+  |figyeld|ellenorizd|merd|rendszeresen|miben|melyik|milyen|mekkora|hany|literes|korallok(?:at)?|koralljaid|halak|halaid|allatok|vannak|elnek|(?:akvarium|medence|rendszer|viz)(?:od|ed|d|odban|edben|odat|edet)?|vizertek(?:eit|eket|ei)
+  |nitrat|foszfat|sotartalom|homerseklet|do|you|have|corals|fish|in|your|tank)$`.replace(/\s*\n\s*/g, "")
+);
+const isNoAmountForThem = (s: string): boolean =>
+  !/[\d\u00bc-\u00be]/.test(s) && ASKS_HELPS_OR_WATCHES.test(s) && (s.match(/[a-z]+/g) ?? []).every((word) => TO_THEM.test(word));
 const MULTIPLE =
   /\b(?:(?:ket|harom|negy|ot|hat|het|nyolc|kilenc|tiz|fel|masfel|tobb)-?|\d\s*-?)sz[eo]r(?:es|os)\w*|\b(?:szoroz\w*|triplaj\w*|triplaz\w*|(?:fel|ket|harom) ?annyi\w*|multiply|twice (?:as|that|this|the)|(?:double|triple|half) (?:it|that|this|the|as|of))\b/;
 /** "Dupla" with a capital is a maker, and "felé" is a direction: read as they are written. */
 const DOUBLE_OF_IT = /(?:[Dd]upl[aá]z|(?<!\p{L})dupl[aá]|(?<!\p{L})Dupl(?:a (?:mennyis|adag)|áj))/u;
 const HALF_OF_IT = /(?<!\p{L})(?:ennek|annak|az adag|a mennyiség) (?:az? )?fel(?:e|ét|ével|éből)(?!\p{L})/u;
-const AMOUNT_WRITTEN_OUT = new RegExp(`${IN_WORDS}\\s+(?:ml|milliliter|csepp|drops?)(?:t|et|nyi|re|rel)?\\b`);
+const AMOUNT_WRITTEN_OUT = new RegExp(`${IN_WORDS}\\s+(?:ml|mililiter|milliliter|csepp|drops?|kupak|fecskendo|pipetta|[a-z]*kanal)(?:t|et|al|lal|kal|nyi|re|rel)?\\b`);
 /** `ownVolumes`: the water of the confirmed dose; "Nagyobb akváriumnál ugyanígy, 100 literenként számolj" says the same dose again. */
 function countsItOn(raw: string, names: readonly string[], ownVolumes: ReadonlySet<string>): boolean {
   const written = raw.normalize("NFC").replace(EMPHASIS, "");
   const s = withoutPackSizes(fold(written), names, { listItem: false, before: "", listBetween: false, after: "" });
-  if ([...s.matchAll(VOLUME)].some(([, litres]) => !ownVolumes.has(num(litres!))) || LITRES_IN_WORDS.test(s) || (THEIR_WATER.test(s) && (MAY_BE_AN_AMOUNT.test(s) || SOME_OF_IT.test(s) || PACK_LIKE.test(s)))) {
+  if ([...s.matchAll(VOLUME)].some(([, litres]) => !ownVolumes.has(num(litres!))) || LITRES_IN_WORDS.test(s) || (THEIR_WATER.test(s) && !isNoAmountForThem(s))) {
     const rest = s.replace(VOLUME, " ").replace(/\begy(?:ik)? (?=kolleg)/g, " ");
     const pointsAtIt = s.split(/[,:;()]/).some((clause) => /\b(?:ezt?|azt)\b/.test(clause) && !/\bnem\b.*(?:szam|mond|tud)|\b(?:mond|nezd|kerdez|ellenoriz|egyeztes)|^\s*azt?\s*$|^\s*azt? (?:a|az)\b.*\bmond/.test(clause));
     if (pointsAtIt || !REFERS.test(s) || /[\d\u00bc-\u00be]/.test(rest) || !(rest.match(/[a-z]+/g) ?? []).every((word) => NOT_COUNTED.test(word))) return true;
