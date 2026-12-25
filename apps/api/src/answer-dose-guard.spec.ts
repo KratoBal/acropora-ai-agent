@@ -1245,7 +1245,8 @@ describe("the dose of another product", () => {
     ["Microbe-Lift Phos-Out 4 folyékony foszfátmegkötő 473ml", [], ["Microbe-Lift Phos-Out 4 folyékony"], ["Microbe-Lift Phos-Out 4 granulált", "Microbe-Lift Phos-Out 4"]],
     ["Triton Strontium 10x 100ml - sűrített oldat", [], ["Triton Strontium 10x"], ["Triton Strontium"]],
     ["Triton Strontium 1000 ml", [], ["Triton Strontium"], ["Triton Strontium 10x", "Triton Strontium+"]],
-    ["Modern Reef Phosphate P- 1000ml foszfátmegkötő", [], ["Modern Reef Phosphate P-"], ["Modern Reef P+ Phosphate"]]
+    ["Modern Reef Phosphate P- 1000ml foszfátmegkötő", [], ["Modern Reef Phosphate P-"], ["Modern Reef P+ Phosphate"]],
+    ["Modern Reef Iodine (I) 10 ml KIMÉRT - Jód", [], ["Modern Reef Iodine", "Modern Reef Iodine (I)"], ["Modern Reef Iron", "Modern Reef"]]
   ];
   for (const [name, others, right, wrong] of SERIES)
     it(`in a series: ${name}`, () => {

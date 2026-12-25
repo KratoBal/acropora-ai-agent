@@ -206,14 +206,14 @@ function nameProper(name: string): string {
 
 /**
  * DOES THE TEXT SAY THIS PRODUCT, AND NOT ANOTHER OF ITS SERIES (card 2cb451f5)? "Component A" and "Component B", "Triton 3a" and "3b", "Elementals Mg" and "Elementals Sr" share every
- * other word, and one word of the name was enough. So every word of the name proper that has a capital or a number has to be said, in one place; the maker, the size, the words in
+ * other word, and one word of the name was enough. So every word of the name proper that has a capital or a number has to be said, in one place; the maker, the size ("KIMÉRT" too), the words in
  * small letters and what a bracket adds may be left out. A name that goes on ("Reef Energy Plus" after "Reef Energy", "AMIN + ...") is a longer name, another product's.
  */
 export function saysInFull(text: string, name: string): boolean {
   const proper = nameProper(name);
   const own = partsOf(proper);
   const bracketed = new Set(partsOf([...proper.matchAll(/\(([^)]*)\)/g)].map(([, inside]) => inside).join(" ")).filter(({ as }) => ![...ELEMENTS.values()].includes(as)).map(({ as }) => as));
-  const needed = new Set(own.filter((part) => (part.capital || isMark(part) || FORMS.has(part.word)) && !MAKERS.has(part.word) && !bracketed.has(part.as)).map(({ as }) => as));
+  const needed = new Set(own.filter((part) => (part.capital || isMark(part) || FORMS.has(part.word)) && !MAKERS.has(part.word) && part.word !== "kimert" && !bracketed.has(part.as)).map(({ as }) => as));
   if (needed.size === 0) return false;
   const said = partsOf(text);
   /** Where in the name this word of the text stands; a mark only as it is written ("a" is the article) and after an earlier word of the name, or the maker's place. */
