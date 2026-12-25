@@ -43,25 +43,27 @@ const ANY_TIMES = new RegExp(TIMES, "g");
 const EVERY = "(?:minden|every|each)";
 const STRESS = "(?:egyes|aldott|single)";
 const STRESSED = `(?:${STRESS} )?`;
-const PART_OF_DAY = "(?:reggel|delelott|delutan|este|ejjel|ejszaka|morning|afternoon|evening|night)";
+const PART_OF_DAY = "(?:reggel|delelott|del(?:ben)?|delutan|este|ejjel|ejszaka|morning|afternoon|evening|night|noon)";
 const PERIOD: Record<DosePeriod, RegExp> = {
   day: new RegExp(
-    `\\b(?:daily|nightly|a day|per day|naponta|naponkent|napi|napjaban|mindennap[a-z]*|${EVERY} ${STRESSED}(?:nap[a-z]*|day|${PART_OF_DAY})|${PART_OF_DAY}[aeo]?n(?:kent|te)|nap mint nap|naprol napra|day after day)\\b|\\/\\s*(?:day|nap)\\b`
+    `\\b(?:daily|nightly|a day|per day|naponta|naponkent|napi|napjaban|mindennap[a-z]*|${EVERY} ${STRESSED}(?:nap[a-z]*|day|${PART_OF_DAY})|${PART_OF_DAY}[aeo]?n(?:kent|te)|nap mint nap|naprol napra|day after day|taglich|jeden tag|pro tag)\\b|\\/\\s*(?:day|nap)\\b`
   ),
-  week: new RegExp(`\\b(?:weekly|a week|per week|hetente|hetenkent|heti|${EVERY} ${STRESSED}(?:heten|week))\\b|\\/\\s*(?:week|het)\\b`)
+  week: new RegExp(`\\b(?:weekly|a week|per week|hetente|hetenkent|heti|${EVERY} ${STRESSED}(?:heten|week)|hetrol hetre|week after week|wochentlich|pro woche)\\b|\\/\\s*(?:week|het)\\b`)
 };
 /** How often, said in no count of times and no period of a dose. */
 const SOME_OTHER_WAY = new RegExp(
-  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|felhetente|havonta|havi|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
-    `|${EVERY} ${STRESSED}(?:masnap|\\d{1,2}\\.?\\s*$|(?:etetes|vizcser|ora|honap|hetveg|hour|month|weekend)[a-z]*)|${EVERY} (?!${STRESS} )[a-z\\d]+\\.? (?:nap(?:on|ja|jan)?|het(?:en)?|ora(?:ban)?|honap(?:ban)?|days?|weeks?|hours?|months?|${PART_OF_DAY}s?)\\b` +
+  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|felhetente|havonta|havi|(?:bi-?)?monthly|(?:a|per) month|monatlich|pro monat|fortnight(?:ly)?|bi-?weekly|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
+    `|${EVERY} ${STRESSED}(?:(?:mas|harmad|negyed)nap|\\d{1,2}\\.?\\s*$|(?:etetes|vizcser|ora|honap|hetveg|hour|month|weekend)[a-z]*)|${EVERY} (?!${STRESS} )[a-z\\d]+\\.? (?:nap(?:on|ja|jan|ban)?|het(?:en|ben)?|ora(?:ban)?|honap(?:ban)?|days?|weeks?|hours?|months?|${PART_OF_DAY}s?)\\b` +
     `|(?!egy )${N} (?:egymast koveto |egymas utani |consecutive )?(?:nap(?:on|jan|ig)\\b(?! (?:belul|alatt))|nap mulva|days\\b)|alternate days?|[a-z]+sz[eo]r egy (?:nap|het)|(?:more|less) often)`
 );
 /** "Hétfőn és pénteken add", "Hétvégén add", "Sűrűn adagold"; the opening hours have such a day too, but nothing is given in them. */
 const ON_SOME_DAYS = /\b(?:(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap|hetkoznap|hetveg)[a-z]*|surun|ritkan|folyamatosan(?! adagolhato))\b/;
 /** "Adjuk fel a csomagot" gives nothing. */
 const GIVES = /\b(?:ad[dj](?!u?[kn]a?k? (?:fel|at)\b)|adhat|adagol|tegy|onts|csepp|hasznal)/;
-/** "Reggel és este", "délelőtt és délután add"; "reggel vagy este" is once. */
-const isTwiceADay = (s: string): boolean => {
+const IN_HUNGARIAN = new Map(Object.entries({ morning: "reggel", noon: "delben", afternoon: "delutan", evening: "este", night: "este", or: "vagy" }));
+/** "Reggel és este", "in the morning and in the evening", "délelőtt és délután add"; "reggel vagy este" is once. */
+const isTwiceADay = (said: string): boolean => {
+  const s = said.replace(/\b(?:in the |at )?(morning|noon|afternoon|evening|night|or)\b/g, (_, word: string) => IN_HUNGARIAN.get(word)!);
   const parts = new Set<string>(s.replace(/\b([a-z]+) vagy (?:reggel|delelott|delben|delutan|este|ejjel|ejszaka)/g, "$1").match(/\b(?:reggel|delelott|delben|delutan|este|ejjel|ejszaka)/g) ?? []);
   return parts.size > 1 && ((parts.has("reggel") && parts.has("este")) || GIVES.test(s));
 };
@@ -73,6 +75,22 @@ const oftenOf = (times: string): string | null => {
   // "1 vagy 2" is the range, "1 vagy 3" is not
   return to > from && (to === from + 1 || !/\b(?:vagy|or)\b/.test(times)) ? `${from}-${to}` : null;
 };
+
+/**
+ * THE ANSWER TO "NAPONTA ADJAM?" (test AI, 2026-12-25: stopped 3 of 3 times, and each was right). Three forms of saying no, and no other: "Nem, a ... adagja ...", "Nem naponta: ..." and
+ * "..., nem naponta". What is left is read as any dose sentence, so the recorded dose with its recorded frequency has to stand there; `denied` may not be the period of that dose.
+ */
+const DENIED = "(naponta|minden nap|mindennap|hetente|minden h[eé]ten)";
+const NO_FIRST = new RegExp(`^\\s*(?:\\*\\*|__)?Nem(?: ${DENIED}:|,)(?=\\s|\\*\\*|__)`);
+const NO_LAST = new RegExp(`,(?:\\s|\\*\\*|__)+nem ${DENIED}(?=(?:\\*\\*|__)?[.!]?\\s*$)`);
+export function withoutDenial(sentence: string): { text: string; denied: DosePeriod[] } {
+  const denied: DosePeriod[] = [];
+  const cut = (_: string, period?: string) => {
+    if (period) denied.push(period.includes("nap") ? "day" : "week");
+    return "";
+  };
+  return { text: sentence.replace(NO_FIRST, cut).replace(NO_LAST, cut), denied };
+}
 
 /** Once a day is the dose of the day: "naponta egyszer 0,5 ml" says no other dose than "naponta 0,5 ml". */
 export const isAsOften = (one: string | undefined, other: string | undefined): boolean => (one ?? "1") === (other ?? "1");

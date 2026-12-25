@@ -53,13 +53,16 @@ describe("the recorded frequency of a dose", () => {
     assert.deepEqual(["heti 1–3 alkalommal", "heti 1 vagy 3 alkalommal"].map((often) => isOut(`${C}, ${often}.`, snow(", 1-3/week"))), [true, false]);
   });
   /* THREE RULES (barracuda on #198): "every" and a unit of time, a part of the day with an ending of repetition, and a count of days. RED IF one of them is read beside the dose only, or not at all. */
-  const EVERY_DAY = ["minden reggel", "minden este", "mindennap", "minden egyes nap", "minden áldott nap", "nap mint nap", "napról napra", "reggelente", "reggelenként", "esténként", "éjszakánként", "éjjelente", "minden éjjel", "minden éjszaka", "a hét minden napján", "each day", "every morning", "each morning", "every night", "nightly"];
-  const OTHER_DAYS = ["délelőtt és délután", "a hét három napján", "a hét 5 napján", "öt napon át", "5 napon keresztül", "három egymást követő napon", "every two days", "every 2 days", "every third day", "on alternate days", "minden órában", "minden hónapban", "minden hónap elején", "minden hétvégén", "minden etetéskor"];
+  const EVERY_DAY = ["minden délben", "délente", "täglich dosieren", "minden reggel", "minden este", "mindennap", "minden egyes nap", "minden áldott nap", "nap mint nap", "napról napra", "reggelente", "reggelenként", "esténként", "éjszakánként", "éjjelente", "minden éjjel", "minden éjszaka", "a hét minden napján", "each day", "every morning", "each morning", "every night", "nightly"];
+  const OTHER_DAYS = ["minden harmadnap", "minden negyednap", "minden 2 napban", "minden pár napban", "hétről hétre", "monthly", "once a month", "fortnightly", "bi-weekly", "in the morning and in the evening", "morning and night", "wöchentlich", "monatlich", "délelőtt és délután", "a hét három napján", "a hét 5 napján", "öt napon át", "5 napon keresztül", "három egymást követő napon", "every two days", "every 2 days", "every third day", "on alternate days", "minden órában", "minden hónapban", "minden hónap elején", "minden hétvégén", "minden etetéskor"];
   const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
   it("is not said otherwise in the dose's own sentence, or beside it, in any words", () => {
     for (const other of [...EVERY_DAY, ...OTHER_DAYS, "×2", "x 2", "2x"])
       for (const answer of [`${C}, heti 1–2 alkalommal, ${other}.`, `${C}, heti 1–2 alkalommal. ${capital(other)} add.`]) assert.equal(isOut(answer, snow(", 1-2/week")), false, answer);
     for (const other of [...EVERY_DAY, ...OTHER_DAYS]) assert.equal(isOut(`${capital(other)}: a Coral Snow Plus adagja 100 literre 1 ml, heti 1–2 alkalommal.`, snow(", 1-2/week")), false, other);
+    // "bi-weekly" is not weekly, and in the morning or in the evening is once
+    assert.deepEqual(["Weekly.", "Bi-weekly."].map((text) => isOut(`${C} hetente. ${text}`, snow("/week"))), [true, false]);
+    assert.deepEqual(["or", "and"].map((word) => isOut(`${A}. In the morning ${word} in the evening.`, daily)), [true, false]);
     // every day is the frequency of a daily dose, any other days are not
     assert.deepEqual(EVERY_DAY.filter((every) => !isOut(`${A}. ${capital(every)} add.`, daily)), []);
     assert.deepEqual(OTHER_DAYS.filter((other) => isOut(`${A}. ${capital(other)} add.`, daily)), []);
@@ -75,6 +78,44 @@ describe("the recorded frequency of a dose", () => {
     // another found product is given daily; its dose is not told here
     const both: ProductSearchOutcome = { ok: true, result: { askedFor: [SNOW], hits: [hit(SNOW, "1 ml/100 L, 1-2/week"), hit(AMIN, "0.5 ml/100 L/day")] } };
     assert.deepEqual(["", " Naponta add."].map((text) => isOut(`${C}, heti 1–2 alkalommal.${text}`, both)), [true, false]);
+  });
+});
+
+/*
+  "NAPONTA ADJAM?" (test AI, 2026-12-25): the three answers below were right, and all three were stopped. RED IF one of them stops, OR if the "no" lets out a dose without its recorded frequency,
+  with another one, or beside a denial of the recorded one.
+*/
+describe("a no to another frequency", () => {
+  const D = "a gyártó oldala szerint a Korallen-Zucht Coral Snow Plus adagja **100 liter akváriumvízhez 1 ml, hetente 1–2 alkalommal**";
+  const c = `a${C.slice(1)}`, weekly = snow(", 1-2/week");
+  it("goes out in the model's own three forms, beside the recorded dose and frequency", () => {
+    for (const text of [
+      "A gyártó oldala szerint a Korallen-Zucht Coral Snow Plus adagja **100 liter akváriumvízhez 1 ml, hetente 1–2 alkalommal**, nem naponta.", `Nem naponta: ${D}.`,
+      "Nem, a Korallen-Zucht Coral Snow Plus adagja a gyártó oldala szerint **100 liter akváriumvízhez 1 ml, hetente 1–2 alkalommal**.",
+      `**Nem naponta:** ${D}. A termék címkéje az irányadó.`, `**Nem,** ${D}.`, `Nem, ${D}, nem naponta.`, `Nem minden nap: ${D}.`, `${C}, heti 1–2 alkalommal, nem minden nap.`
+    ])
+      assert.deepEqual(guardAnswerDoses(text, weekly), { ok: true, doseStatements: 1 }, text);
+    for (const text of [`Nem naponta: ${c} hetente.`, `${C} hetente, nem naponta.`]) assert.equal(isOut(text, snow("/week")), true, text);
+    for (const text of ["Nem hetente: az AMIN adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja 0,5 ml 100 literre naponta, nem minden héten."]) assert.equal(isOut(text, daily), true, text);
+  });
+  it("does not deny the period of the dose", () => {
+    for (const text of [`Nem hetente: ${D}.`, `Nem minden héten: ${D}.`, `${C}, heti 1–2 alkalommal, nem hetente.`, `${C}, nem heti 1–2 alkalommal.`]) assert.equal(isOut(text, weekly), false, text);
+    for (const text of ["Nem naponta: az AMIN adagja naponta 0,5 ml 100 literre.", "Az AMIN adagja 0,5 ml 100 literre naponta, nem naponta."]) assert.equal(isOut(text, daily), false, text);
+    assert.equal(isOut(`Nem naponta: ${c}, naponta kétszer.`, snow(", 2/day")), false);
+  });
+  it("lets out no other dose or frequency, and none without the recorded one", () => {
+    for (const text of [
+      `Nem naponta: ${c}.`, `${C}, nem naponta.`, `Nem naponta: ${c} hetente.`, `Nem, ${c}, naponta.`, `Nem, ${c}, hetente kétszer.`, `Nem naponta: ${c}, naponta 1–2 alkalommal.`, `Nem, naponta: ${D}.`, `Nem naponta: ${D}, hanem reggel és este.`,
+      "Nem, a Coral Snow Plus adagja 100 literre 2 ml, heti 1–2 alkalommal.", "Nem naponta: a Coral Snow Plus adagja 200 literre 1 ml, heti 1–2 alkalommal.", "Nem, az Energy adagja 100 literre 1 ml, hetente 1–2 alkalommal.",
+      // no other form of a no, and nothing beside the dose
+      `Nem naponta kétszer: ${D}.`, `Nem naponta, ${D}.`, `Nem naponta ${D}.`, `${C}, heti 1–2 alkalommal, nem csak naponta.`, `${C}, heti 1–2 alkalommal, nem naponta, de lehet.`, `${C}, heti 1–2 alkalommal, nem naponta kell.`, `${C}, heti 1–2 alkalommal, nem naponta, hanem naponta kétszer.`, `Nem naponta: ${D}. Naponta is adhatod.`, `Nem, ${D}. Nem hetente.`
+    ])
+      assert.equal(isOut(text, weekly), false, text);
+    for (const text of [`Nem naponta: ${D}.`, `Nem, ${D}.`]) assert.equal(isOut(text, found(SNOW, "")), false, text);
+  });
+  it("names the refused sentence as it was written", () => {
+    const text = `Nem naponta: ${c}, hetente kétszer.`;
+    assert.equal((guardAnswerDoses(text, weekly) as { sentence?: string }).sentence, text.slice(0, -1));
   });
 });
 
