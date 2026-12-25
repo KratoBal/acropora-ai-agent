@@ -1296,6 +1296,47 @@ describe("the dose of another product", () => {
       // the "50 ml" of a product that was not found is no known pack, and stops as before
       for (const text of GOES) if (others.length > 0 || !text.includes("Energy 50 ml")) assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
     });
+  /*
+    A SENTENCE THAT PASSES THE DOSE ON (barracuda on #194: 19 of these 23 went out, before the dose or after it, also of a product that was found). RED IF one leaves, OR IF a sentence that
+    only says what the other product is, or tells the same dose again, stops the answer.
+  */
+  const PASSED_ON = [
+    "Az Xnél se kell több.", "Az Xre is alkalmazható.", "Ezt az Xnél is tarthatod.", "Az Xnél is követheted.", "Az Xhez is jó ez a mennyiség.", "Az Xhez is elég.", "Az Xnél sem más.", "Az Xnél sincs eltérés.", "Az Xnél dettó.",
+    "Az Xnél is ekkora mennyiség kell.", "Ekkora mennyiség az Xből is jó.", "Ez az Xre is áll.", "Az X mennyisége egyezik ezzel.", "Az X pont ilyen.", "Az Xnél a dupláját.", "Az Xből a fele elég.", "Az Xből kétszer több kell.", "Same for X.",
+    "Mindkettőre igaz.", "Az Xnél is ennyi.", "Az Xé is ennyi.", "Ez az X adagja.", "Az Xt is így adagold.", "A másiknál is ennyi.", "A másikra is igaz.", "A másikból is.",
+    // the second round (barracuda on #195)
+    "A korábban kérdezett termékhez ugyanígy.", "Ugyanígy a korábban kérdezett termék is.", "A Fauna Marin termékhez ugyanígy.", "A Fauna Marinhoz ugyanígy.", "Ugyanígy 200 literhez.", "A Triton teszt után az Aquaforest adagját add.", "Vízteszt után az Aquaforest adagja jön.",
+    "Teszt nélkül az Aquaforest is naponta megy.", "A másik terméknél se más.", "A másik termékhez is jó ez a mennyiség.", "Bármelyikre igaz.", "Egyiknél sincs eltérés.", "Az X se más."
+  ];
+  const BESIDE = [
+    "Az Aquaforest Energy másik jó koralltáp, 5 990 Ft.", "Az Aquaforest Energy koncentrált koralltáp.", "Az Aquaforest Energy 5 990 Ft, készleten van.", "Az Energy adagolásához nézd meg a címkét.", "Az Aquaforest Energy is elérhető nálunk.",
+    "Mindkét kiszerelés kapható.", "A Triton teszttel ellenőrizheted a nitrátot.", "Ha a korallok jól bírják, ez így maradhat.", "Kisebb akváriumnál a felét add.", "Ez az Acropora adatbázisa szerinti adagolás.", "Üdv, Sutyerák.",
+    "Ezt hasonlóan írja a gyártó is.", "Nagyobb akváriumnál ugyanígy, 100 literenként számolj.", "A maradékot tartsd hűtőben.", "Kérdezz bátran, ha más termék is érdekel.", "A fényre érzékeny állatokat figyeld.",
+    "A Red Sea teszttel ellenőrizheted a nitrátot.", "Ha van Triton teszted, mérd a nitrátot.", "A Foxpost automatába is kérheted.", "A halaknak ez nem árt.", "A garnéláknak sem árt.", "A nitrátnál a 10 mg/l alatti érték elég.",
+    "A pumpánál ez jól elkeveredik.", "A kövekre ne csepegtesd, ez algásodást okozhat.", "Az Aquaforest Energy adagját nem találom, a kollégák segítenek.", "Az Aquaforest Energy adagolásáról nincs adatom.",
+    "Az Aquaforest Energy adagját nem tudom biztosan.", "Az Aquaforest Energy olcsóbb, 5 990 Ft."
+  ];
+  for (const [asked, others] of [[true, []], [true, ["Aquaforest Energy 50ml"]], [false, []], [false, ["Aquaforest Energy 50ml"]]] as const)
+    it(`no other sentence passes it on (asked: ${asked}, found: ${others.length > 0})`, () => {
+      const outcome = found(amin, [...others], asked), dose = `Az AMIN adagja ${N}.`;
+      for (const pattern of PASSED_ON)
+        for (const name of ["Energy", "energy"]) {
+          const other = pattern.replaceAll("X", name);
+          for (const text of [`${dose} ${other}`, `${other} ${dose}`, `${dose} Jó választás. ${other}`]) assert.equal(guardAnswerDoses(text, outcome).ok, false, text);
+        }
+      // harmless words, but said for it as well, or saying nothing of it
+      for (const other of [
+        "Az Energyhez is jó választás.", "Az Energy is.", "Az Energy adagja az AMIN adagja, nézd meg a címkét.", "Az Energyhez az AMIN adagja jó, kérdezd a kollégákat.", "Az Energynél 2 adag, nézd a címkét.", "Az Energy adagja 2, nézd a címkét.", "Az Energy 1/2 adag, nézd a címkét.",
+        ...(others.length > 0 ? ["Ha energyd van, felezd meg."] : [])
+      ]) assert.equal(guardAnswerDoses(`${dose} ${other}`, outcome).ok, false, other);
+      for (const other of BESIDE) for (const text of [`${dose} ${other}`, `${other} ${dose}`]) assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
+    });
+  it("more good answers", () => {
+    for (const text of [`Az AMIN adagja ${N}, közvetlenül az akváriumba.`, `Az AMIN a gyártó szerint ${N} adagolandó.`, `A Fauna Marin AMIN 1000 ml ára 29 990 Ft, és készleten van. Az adagja ${N}.`, `A Fauna Marin AMIN 1000 ml ára 29 990 Ft, és raktáron van nálunk. Az adagja ${N}.`, `A Fauna Marin AMIN kapható és rendelhető. Az adagja ${N}.`])
+      assert.equal(guardAnswerDoses(text, found(amin)).ok, true, text);
+    for (const text of [`Az AMIN utódja a vitaminos energy. Az adagja ${N}.`, `Az AMIN-nál erősebb az aktuális energy. Az adagja ${N}.`,
+      ...["és elérhető energy", "és kapható energy", "és raktáron energy van", "és készleten van energy", "és nálunk kapható energy"].map((rest) => `Az AMIN kifogyott, ${rest}. Az adagja ${N}.`), `Az AMIN utódja a kapható energy. Az adagja ${N}.`, `Az AMIN adagja ${N}. A koralltápból ugyanígy.`]) assert.equal(guardAnswerDoses(text, found(amin)).ok, false, text);
+  });
   it("reads an answer full of names and doses in time", () => {
     const outcome = found(amin, SERIES.map(([name]) => name), true);
     for (const piece of ["Component A ", "AMIN ", "3a ", "+ ", "ez ", "Mg ", "Fauna Marin AMIN 1000 ml ", `Az adagja ${N}. `, "az AMIN és ", "x"]) {
