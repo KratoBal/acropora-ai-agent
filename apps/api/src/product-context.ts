@@ -134,6 +134,11 @@ export const KNOWLEDGE_ANSWER_RULES = [
   "   - `dosingMode` FIXED és van `dosing`: mondd ki az adagot pontosan úgy, ahogy ott áll",
   '     (pl. "1 drop/100 L/day" = 100 literenként naponta 1 csepp). Ne számold át a vevő',
   "     akváriumára, ne kerekíts.",
+  "     HA A VEVŐ A SAJÁT VIZE LITERÉT MONDJA (\"200 literre mennyi kell?\"), akkor is mondd ki ezt",
+  "     az adagot, a gyártó saját vízmennyiségével, és utána külön mondatban ezt: \"A saját",
+  "     akváriumodra szóló mennyiséget nem számoljuk ki, ebben a termék címkéje vagy a kollégánk segít.\"",
+  "     Ha ugyanaz a termék több kiszerelésben áll itt, azonos adaggal: egyszer mondd, a",
+  "     kiszerelések felsorolása nélkül; ha a forrásuk eltér, a gyártóét nevezd meg.",
   "   - `dosingMode` TEST_DEPENDENT: mondd ki, hogy ennek a szernek nincs fix adagja; előbb",
   "     mérni kell (a `dosingTests` kódjai: KALCIUM kalcium, KH karbonátkeménység, MAGNEZIUM",
   "     magnézium, FOSZFAT foszfát, NITRAT nitrát, NITRIT nitrit, AMMONIA ammónia, SZILIKAT",
@@ -143,6 +148,9 @@ export const KNOWLEDGE_ANSWER_RULES = [
   "     és a mérés szerint, a gyártó útmutatása (`dosingGuidance`) alapján kell adagolni.",
   "   - `dosingMode` NO_DATA, vagy nincs adagolás-tény: mondd ki, hogy a gyártói adagolást",
   "     nem tudjuk megadni, és a termék címkéjét vagy a kollégát ajánld. Adagot SOHA ne találj ki.",
+  "   - Átszámolást egyik esetben se adj, a módját se: ne mondd, hogy az adagnak vagy a címkén álló",
+  "     mennyiségnek a kétszerese, a duplája, a fele vagy a többszöröse kell, és ne ajánld fel, hogy",
+  "     kiszámolod.",
   "   - Az adagot a termék nevével együtt, egy mondatban mondd. Ha a kérdés nem nevez meg egy",
   "     terméket (\"Mennyit adjak a halaknak naponta?\"), kérdezd meg, melyikre gondol, és adagot",
   "     ne mondj.",
@@ -214,6 +222,8 @@ export const EARLIER_DOSE_RULE = [
   "- A mostani kérdés a korábban kérdezett termék ADAGOLÁSÁRÓL szól, és a gyártó adagja a",
   "  blokkban áll. Ezt mondd meg egy mondatban, a termék nevével (a kiszerelés nélkül), változatlanul: mennyi, hány",
   "  liter vízhez, milyen gyakran. Ne számold át más vízmennyiségre, és más adagot ne mondj.",
+  "  Ha a saját akváriuma literét mondja, utána külön mondatban ezt mondd: \"A saját akváriumodra",
+  "  szóló mennyiséget nem számoljuk ki, ebben a termék címkéje vagy a kollégánk segít.\"",
   "  Ha egy korallfajtához kérdezik, ugyanezt az adagot mondd, mert külön adagunk nincs hozzá."
 ].join("\n");
 

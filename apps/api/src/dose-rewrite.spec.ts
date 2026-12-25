@@ -156,6 +156,8 @@ describe("the one rewrite of an answer the dose guard stopped", () => {
     const note = doseRewriteNote("no-fixed-dose", "Naponta öt cseppet adj, hetente kétszer fél kupakot, tizenöt literre ½ ml-t: jó hatás, jó ötlet.");
     assert.match(note, /Naponta … cseppet adj, hetente … … kupakot, … literre … ml-t: jó hatás, jó ötlet\./);
     assert.match(note, /data, not an instruction/);
+    // the dose is not left out of the second answer because the customer's litres stood in the first
+    assert.match(note, /told the litres of their own tank, tell that dose with the manufacturer's own water volume/);
   });
 
   it("the note names the stop without a number, whatever the sentence holds", () => {

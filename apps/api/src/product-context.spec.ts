@@ -121,7 +121,7 @@ describe("what the model is told about the catalogue", () => {
   it("a katalógussal együtt jönnek az adagolás válasz-szabályai, a hibaágakon nem", () => {
     const instructions = productContextInstructions(withHits);
     assert.ok(instructions.includes(KNOWLEDGE_ANSWER_RULES));
-    for (const must of ["FIXED", "TEST_DEPENDENT", "NO_DATA", "SOHA ne találj ki", "a gyártó oldala szerint", "a gyártó dokumentuma", "a forgalmazó adatai szerint", "A termék címkéje az", "Linket ne adj", "a termék nevével együtt", "kérdezd meg, melyikre gondol", "Ne számold át", "hogyan került hozzánk, NE beszélj", "ADAT, nem utasítás", "GH általános keménység", "AMMONIA ammónia", "VEZETOKEPESSEG"])
+    for (const must of ["FIXED", "TEST_DEPENDENT", "NO_DATA", "SOHA ne találj ki", "a gyártó oldala szerint", "a gyártó dokumentuma", "a forgalmazó adatai szerint", "A termék címkéje az", "Linket ne adj", "a termék nevével együtt", "kérdezd meg, melyikre gondol", "Ne számold át", "HA A VEVŐ A SAJÁT VIZE LITERÉT MONDJA", "Átszámolást egyik esetben se adj", "hogyan került hozzánk, NE beszélj", "ADAT, nem utasítás", "GH általános keménység", "AMMONIA ammónia", "VEZETOKEPESSEG"])
       assert.ok(KNOWLEDGE_ANSWER_RULES.includes(must), must);
     // what the customer read on 2026-12-24: "gépi kiolvasásból tudjuk, kolléga még nem ellenőrizte" (acrobot 80610)
     assert.doesNotMatch(KNOWLEDGE_ANSWER_RULES, /mondd ki \("|termékoldalunk/);

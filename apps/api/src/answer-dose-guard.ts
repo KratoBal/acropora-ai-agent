@@ -875,6 +875,41 @@ function whoseDose(all: readonly string[], index: number, holders: readonly stri
 /** Not the units: the "ml" of every dose would tell a liquid from its powder. */
 const wordsIn = (name: string): Set<string> => new Set(fold(name).match(/[a-z]{3,}/g) ?? []);
 
+/**
+ * A CONFIRMED DOSE COUNTED ON IN WORDS (t-20261225-adag-sajat-literre): "Az AMIN adagja naponta 0,5 ml 100 literre. 200 literre ennek a kétszerese kell." tells an amount the maker did not
+ * give, and no sentence of it has a unit or a number the guard reads. Seen in the model's own answers on 2026-12-25 ("annak a kétszerese a napi adag", "duplázd meg"), as soon as the customer
+ * tells the litres of their tank. So beside a confirmed dose, and only there:
+ *  - a sentence that speaks of THEIR water, or of other litres than the dose's, says nothing but that we do not count it, who helps, and which volume to go by: every word of it is on the list below. A list of the
+ *    multiples let "két ekkora mennyiség" and "egész ml" out;
+ *  - no other sentence says a multiple, a half, or an amount written out. How OFTEN ("hetente kétszer") is none.
+ */
+const THEIR_WATER = /\b(?:(?:akvarium|medence|rendszer|viz|tartaly)(?:od|ed|d|otok|etek|atok|tok|tek)[a-z]*|nalad|nalatok|neked|nektek|tied[a-z]*|tietek[a-z]*)\b/;
+const NOT_COUNTED = new RegExp(
+  `^(?:az?|ez|ezt|azt|erre|arra|ebben|abban|benne|ehhez|ennek|annak|es|de|ha|hogy|vagy|illetve|is|mert|te|ti|sajat|akkora|mekkora|nem|ne|napi|heti|kb|korulbelul|netto|brutto|nevleges|tenyleges|valodi|pontos|pontosan|biztosan|l|liter[a-z]*|(?:tengeri|korallos)
+  |(?:akvarium|medence|rendszer|viz|tengerviz|akvariumviz|terfogat|vizterfogat|vizmennyiseg|mennyiseg|meret)[a-z]*|adagolas[a-z]*|szolo|valo|vonatkozo|szukseges|tartozo|kell|mennyi|mennyit|szemelyre|szabott|(?:ki|at|meg)?szamol(?:juk|jak|om|unk|ok|ni|hato|asa|asat|ast)?|(?:ki|at)szamit(?:juk|om|ani)|ki|at|meg|tudjuk|tudom|tudunk|tudok|mondani|megmondani|megadni|adni|mondja
+  |termek[a-z]*|flakon[a-z]*|cimke[a-z]*|cimken|cimkejen|gyarto[a-z]*|utmutat[a-z]*|leiras[a-z]*|adat[a-z]*|kolleg[a-z]*|segit(?:enek|unk|het|seget)?|kerj|kerdezd|kerdezz|nezd|kovesd|ellenorizd|ellenorizni|egyeztess|egyeztesd|erdemes|kerlek|ajanljuk|ajanlom|alapjan|szerint|iranyado|vedd|vegyed|alapul|eloszor|elobb
+  |webshop|acropora|hu|cimen|email|telefonon)$`.replace(/\s+/g, "")
+);
+/** "200 literre is ez kell" is made of the same words, so it has to say too that we do not count, who helps, or which volume to go by; and "ez" only as what is not counted. */
+const REFERS = /\bnem\b.*(?:szam|mond|tud)|\b(?:cimke|kolleg|segit|ellenoriz|egyeztes|tenyleges|netto)/;
+const MULTIPLE =
+  /\b(?:(?:ket|harom|negy|ot|hat|het|nyolc|kilenc|tiz|fel|masfel|tobb)-?|\d\s*-?)sz[eo]r(?:es|os)\w*|\b(?:szoroz\w*|triplaj\w*|triplaz\w*|(?:fel|ket|harom) ?annyi\w*|multiply|twice (?:as|that|this|the)|(?:double|triple|half) (?:it|that|this|the|as|of))\b/;
+/** "Dupla" with a capital is a maker, and "felé" is a direction: read as they are written. */
+const DOUBLE_OF_IT = /(?:[Dd]upl[aá]z|(?<!\p{L})dupl[aá]|(?<!\p{L})Dupl(?:a (?:mennyis|adag)|áj))/u;
+const HALF_OF_IT = /(?<!\p{L})(?:ennek|annak|az adag|a mennyiség) (?:az? )?fel(?:e|ét|ével|éből)(?!\p{L})/u;
+const AMOUNT_WRITTEN_OUT = /\b(?:egy|egyetlen|ket|ketto|harom|negy|ot|hat|het|nyolc|kilenc|tiz|fel|masfel|egesz)\s+(?:ml|milliliter|csepp)(?:t|et|nyi|re|rel)?\b/;
+/** `ownVolumes`: the water of the confirmed dose; "Nagyobb akváriumnál ugyanígy, 100 literenként számolj" says the same dose again. */
+function countsItOn(raw: string, names: readonly string[], ownVolumes: ReadonlySet<string>): boolean {
+  const written = raw.normalize("NFC").replace(EMPHASIS, "");
+  const s = withoutPackSizes(fold(written), names, { listItem: false, before: "", listBetween: false, after: "" });
+  if ([...s.matchAll(VOLUME)].some(([, litres]) => !ownVolumes.has(num(litres!))) || THEIR_WATER.test(s)) {
+    const rest = s.replace(VOLUME, " ").replace(/\begy(?:ik)? (?=kolleg)/g, " ");
+    const pointsAtIt = s.split(/[,:;()]/).some((clause) => /\b(?:ezt?|azt)\b/.test(clause) && !/\bnem\b.*(?:szam|mond|tud)|\b(?:mond|nezd|kerdez|ellenoriz|egyeztes)|^\s*azt?\s*$|^\s*azt? (?:a|az)\b.*\bmond/.test(clause));
+    if (pointsAtIt || !REFERS.test(s) || /[\d\u00bc-\u00be]/.test(rest) || !(rest.match(/[a-z]+/g) ?? []).every((word) => NOT_COUNTED.test(word))) return true;
+  }
+  return MULTIPLE.test(s) || DOUBLE_OF_IT.test(written) || HALF_OF_IT.test(written.toLowerCase()) || AMOUNT_WRITTEN_OUT.test(s);
+}
+
 export function guardAnswerDoses(
   answer: string,
   outcome: ProductSearchOutcome
@@ -887,6 +922,8 @@ export function guardAnswerDoses(
   let statements = 0;
   let before = "";
   let afterDose = false;
+  const confirmed = new Set<number>();
+  const ownVolumes = new Set<string>();
   const all = sentences(answer, writtenNames);
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
   let unread: boolean | undefined;
@@ -973,7 +1010,11 @@ export function guardAnswerDoses(
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     afterDose = true;
+    confirmed.add(index);
+    ownVolumes.add(num(volumes[0]![1]!));
   }
+  const counted = confirmed.size > 0 ? all.find((raw, index) => !confirmed.has(index) && countsItOn(raw, names, ownVolumes)) : undefined;
+  if (counted !== undefined) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: counted.trim() };
   return { ok: true, doseStatements: statements };
 }
 
