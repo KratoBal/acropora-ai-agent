@@ -455,6 +455,18 @@ describe("the search of a question that names no product", () => {
       ] as [string, ...[string, string | null, object[]][]][])
         assert.equal(await doseWith(...of), undefined, why);
     });
+    /*
+      NO MODE AT ALL (acrobot 81474): the Coral Snow Plus has the maker's dose and no `dosingMode`. RED IF its follow-up loses the dose, or tells it without its frequency.
+      The rows of "may not" below hold what still takes it away: a mode that is not FIXED, another pack's dose, a supplier's page.
+    */
+    it("a dose with no mode is told as at the first question, with its frequency", async () => {
+      const snow = "Korallen-zucht Coral Snow Plus 500ml", question = "Mennyibe kerül a Coral Snow Plus 500 ml?", value = "1 ml/100 L, 1-2/week";
+      const { turn } = await ask(ASKS, found(), [question], { [question]: found([snow, [fact("dosing", value)]]) });
+      assert.deepEqual(turn.dose, { value, names: [snow] });
+      const out = (text: string) => guardAnswerDoses(text, outcomeForDoseGuard(turn)).ok;
+      const dose = "A Coral Snow Plus adagja 100 literre 1 ml";
+      assert.deepEqual([out(`${dose}, heti 1–2 alkalommal.`), out(`${dose} hetente.`), out(`${dose}, heti 2–3 alkalommal.`)], [true, false, false]);
+    });
     it("goes out for a product whose name has no telling word", async () => {
       const name = "Fauna Marin Red M 500ml - alga elleni szer", question = "Mennyibe kerül a Fauna Marin Red M 500ml?";
       const { turn } = await ask(ASKS, found(), [question], { [question]: found([name, FIXED]) });
@@ -485,7 +497,10 @@ describe("the search of a question that names no product", () => {
       ["two products fit", found([amin, FIXED], ["Fauna Marin AMIN Plus 1000ml", FIXED]), ASKS, undefined],
       ["two packs with two doses", found([amin, FIXED], ["Fauna Marin AMIN 250ml - aminosav, koralltáp", [fact("dosingMode", "FIXED"), fact("dosing", "1 ml/100 L/day")]]), ASKS, [line]],
       ["not FIXED", found([amin, [fact("dosingMode", "TEST_DEPENDENT"), FIXED[1]!]]), ASKS, undefined],
-      ["no mode at all", found([amin, [FIXED[1]!]]), ASKS, undefined],
+      ["a supplier's dose with no mode", found([amin, [fact("dosing", "0.5 ml/100 L/day", "SUPPLIER_PAGE")]]), ASKS, undefined],
+      ["another pack with another dose and no mode", found([amin, [FIXED[1]!]], ["Fauna Marin AMIN 250ml - aminosav, koralltáp", [fact("dosing", "1 ml/100 L/day")]]), ASKS, [line]],
+      ["another pack that depends on a test, and no mode", found([amin, [FIXED[1]!]], ["Fauna Marin AMIN 250ml - aminosav, koralltáp", [fact("dosingMode", "TEST_DEPENDENT")]]), ASKS, [line]],
+      ["an empty dose", found([amin, [fact("dosing", "")]]), ASKS, undefined],
       ["a supplier's dose", found([amin, [FIXED[0]!, fact("dosing", "0.5 ml/100 L/day", "SUPPLIER_PAGE")]]), ASKS, undefined],
       ["a supplier's mode", found([amin, [fact("dosingMode", "FIXED", "SUPPLIER_PAGE"), FIXED[1]!]]), ASKS, undefined],
       ["the question is about the price", found([amin, FIXED]), "És mennyi az ára?", undefined],

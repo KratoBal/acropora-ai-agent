@@ -273,7 +273,7 @@ describe("a válasz adagjai a katalógushoz mérve", () => {
   it("csak a dosing tény számít fix adagnak, a rossz alakú nem", () => {
     assert.equal(fixedDosesOf(withDose("1 csepp naponta")).length, 0);
     assert.deepEqual(fixedDosesOf(withDose("2 ml/100 L, 2-3/week")), [
-      { amount: "2", unit: "ml", volume: "100", period: "week" }
+      { amount: "2", unit: "ml", volume: "100", period: "week", often: "2-3" }
     ]);
   });
 });

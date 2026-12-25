@@ -1,3 +1,4 @@
+import { isAsOften, readFrequency, saysAnotherFrequency, type DoseFrequency, type DosePeriod } from "./dose-frequency.js";
 import {
   hasAnUnknownName, hasNoSubjectOfItsOwn, mayTellOfAnother, namesProduct, saysAnyOf, saysInFull, saysItForAnUnknown, saysOneOfTheOthers, saysOnlyADoseOf, saysOnlyWhatAnotherIs, speaksOnlyOf
 } from "./product-name-words.js";
@@ -9,7 +10,7 @@ import type { ProductSearchOutcome } from "./product-search.js";
  * barracuda on #42: the prompt is not a protection). The answer the customer
  * gets is read here, and every dose statement in it - an amount (ml or drops),
  * a water volume and a period, in one sentence - must be a FIXED dose of a hit:
- * the same amount, unit, volume and period, as the OS sent it in `knowledge`.
+ * the same amount, unit, volume, period and recorded frequency (`dose-frequency.ts`), as the OS sent it in `knowledge`.
  * A recalculated, rounded or invented dose fails, and so does a dose when the
  * catalogue gave none. The answer is then replaced by a sentence that sends the
  * customer to the label or a colleague; the reason is logged, not shown.
@@ -29,11 +30,10 @@ export const DOSE_GUARD_FALLBACK =
 export const DOSE_WHICH_PRODUCT =
   "Melyik termék adagolására vagy kíváncsi? Írd meg a nevét, és megnézem. A termék címkéjén is megtalálod, és a kollégánk is szívesen segít.";
 
-interface Dose {
+interface Dose extends DoseFrequency {
   amount: string;
   unit: "ml" | "drop";
   volume: string;
-  period: "day" | "week";
 }
 
 const fold = (value: string) =>
@@ -42,7 +42,7 @@ const num = (value: string) => String(Number(value.replace(",", ".")));
 
 /** The OS's dose form: `1 drop/100 L/day`, `2 ml/100 L, 2-3/week`. */
 const FACT_DOSE =
-  /^(\d+(?:\.\d+)?) (ml|drop)\/(\d+(?:\.\d+)?) L(?:\/(day|week)|, \d+(?:-\d+)?\/(day|week))$/;
+  /^(\d+(?:\.\d+)?) (ml|drop)\/(\d+(?:\.\d+)?) L(?:\/(day|week)|, (\d+(?:-\d+)?)\/(day|week))$/;
 
 /** The FIXED doses the hits carry. */
 export function fixedDosesOf(outcome: ProductSearchOutcome): Dose[] {
@@ -61,7 +61,8 @@ export function fixedDosesOf(outcome: ProductSearchOutcome): Dose[] {
         amount: num(m[1]!),
         unit: m[2] as Dose["unit"],
         volume: num(m[3]!),
-        period: (m[4] ?? m[5]) as Dose["period"]
+        period: (m[4] ?? m[6]) as DosePeriod,
+        ...(m[5] === undefined ? {} : { often: m[5] })
       });
     }
   }
@@ -943,7 +944,11 @@ export function guardAnswerDoses(
   let afterDose = false;
   const confirmed = new Set<number>();
   const ownVolumes = new Set<string>();
-  const all = sentences(answer, writtenNames);
+  const told: Dose[] = [];
+  const written = sentences(answer, writtenNames);
+  // a recorded frequency is taken out of its dose sentence, so the rules below read the dose as they read every other one: "1 ml, hetente"
+  const frequencies = written.map((sentence) => (new RegExp(AMOUNT).test(fold(sentence)) ? readFrequency(sentence, writtenNames) : { text: sentence }));
+  const all = frequencies.map(({ text, period, often }, index) => (facts.some((f) => f.often !== undefined && f.period === period && often !== null && isAsOften(f.often, often)) ? text : written[index]!));
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
   let unread: boolean | undefined;
   for (const [index, raw] of all.entries()) {
@@ -972,22 +977,22 @@ export function guardAnswerDoses(
     afterDose = besideDose;
     if (isFeeding(s, plainOf(all[index + 1] ?? ""), answer, writtenNames)) continue;
     if (OTHER_UNIT.test(s) && (volumes.length > 0 || periods.length > 0))
-      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
+      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: written[index]!.trim() };
     const rest = s.replace(VOLUME, " ");
     if (periods.length > 0 && amounts.length === 0) {
       if (BARE_COUNT.test(rest) && isGivenCount(s))
-        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "given-count", sentence: raw.trim() };
+        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "given-count", sentence: written[index]!.trim() };
       if ((BARE_COUNT.test(rest) && volumes.length > 0) || (PER_VOLUME.test(s) && /\d/.test(rest)))
-        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "per-volume-count", sentence: raw.trim() };
+        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "per-volume-count", sentence: written[index]!.trim() };
       const additive = ADDITIVE.test(s);
       if (
         LITRE_AMOUNT.test(s) &&
         (STRONG_DOSING_VERB.test(s) || (additive && DOSING_VERB.test(s))) &&
         (additive || !WATER_VOLUME.test(s))
       )
-        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "litre-dose", sentence: raw.trim() };
+        return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "litre-dose", sentence: written[index]!.trim() };
     }
-    if (givesAPack(s) || givesAWeight(s)) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: raw.trim() };
+    if (givesAPack(s) || givesAWeight(s)) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "other-unit", sentence: written[index]!.trim() };
     // a pack's reach stands without a period; with one ("elég naponta 3 csepp")
     // the sentence is a dose and needs the full match (barracuda, #43)
     const dose =
@@ -995,7 +1000,7 @@ export function guardAnswerDoses(
       (UNIT_WORD.test(s.replace(EQUIPMENT_PUMP, " ")) && (volumes.length > 0 || periods.length > 0));
     // a sentence with a unit needs the full match below in any case
     if (!dose && (periods.length > 0 || PER_VOLUME.test(s)) && givenWithoutUnit(s))
-      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "given-count", sentence: raw.trim() };
+      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "given-count", sentence: written[index]!.trim() };
     if (
       !dose ||
       (REACH.test(s) && periods.length === 0 && !givesAnAmount(s, amounts.length)) ||
@@ -1007,8 +1012,9 @@ export function guardAnswerDoses(
     if (advice && (besideDose ? !/:[\s*_]*$/.test(s) && !LIST_ITEM.test(all[index + 1] ?? "") : DEPENDS.test(s) && !POINTS.test(s)) && (facts.length === 0 || facts.some((f) => periods.every((period) => f.period === period)))) continue;
     statements++;
     if (facts.length === 0)
-      return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: raw.trim() };
+      return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: written[index]!.trim() };
     const isThis = (f: Dose): boolean =>
+      !saysAnotherFrequency(written[index]!, [f], writtenNames) &&
       amounts.length === 1 &&
       volumes.length === 1 &&
       periods.length === 1 &&
@@ -1023,16 +1029,17 @@ export function guardAnswerDoses(
     if (matches) {
       const holders = holdersOf(outcome, isThis);
       const whose = whoseDose(all, index, holders, writtenNames, askedFor, read);
-      if (whose === "nobody's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: raw.trim() };
-      if (whose === "another's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+      if (whose === "nobody's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: written[index]!.trim() };
+      if (whose === "another's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: written[index]!.trim() };
     }
     if (!matches)
-      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+      return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: written[index]!.trim() };
     afterDose = true;
     confirmed.add(index);
     ownVolumes.add(num(volumes[0]![1]!));
+    told.push(...facts.filter(isThis));
   }
-  const counted = confirmed.size > 0 ? all.find((raw, index) => !confirmed.has(index) && countsItOn(raw, names, ownVolumes)) : undefined;
+  const counted = confirmed.size > 0 ? written.find((raw, index) => !confirmed.has(index) && (countsItOn(raw, names, ownVolumes) || saysAnotherFrequency(raw, told, writtenNames))) : undefined;
   if (counted !== undefined) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: counted.trim() };
   return { ok: true, doseStatements: statements };
 }
