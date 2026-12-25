@@ -55,7 +55,7 @@ describe("the recorded frequency of a dose", () => {
   it("is not said otherwise in a sentence beside the dose", () => {
     for (const text of [
       "Naponta is adhatod.", "Hetente háromszor is adhatod.", "Hetente add.", "Ez a heti adag.", "Napi használatra is jó.", "Minden második nap jobb.", "Másnaponta add.", "Három naponta add.", "Félhetente add.", "Gyakrabban is adhatod.", "Kétszer add.", "Heti 1–2 alkalommal, később hetente háromszor add.",
-      "Hétfőn, szerdán és pénteken add.", "Reggel és este add.", "Minden vízcsere után add.", "Vízcserénél hetente háromszor.", "A méréskor naponta add.", "Use it daily."
+      "Hétfőn, szerdán és pénteken add.", "Hétvégén add.", "Sűrűn adagold.", "Esténként add.", "Minden 3. nap add.", "Reggel és este add.", "Minden vízcsere után add.", "Vízcserénél hetente háromszor.", "A méréskor naponta add.", "Use it daily."
     ])
       for (const answer of [`${C}, heti 1–2 alkalommal. ${text}`, `${text} ${C}, heti 1–2 alkalommal.`]) assert.equal(withoutDoseTalk(answer, snow(", 1-2/week")).result.ok, false, answer);
     for (const text of ["Heti 1–2 alkalommal elég.", "Hetente mérd a KH-t.", "Hetente kétszer mérd a nitrátot és a foszfátot.", "Hetente 10% vízcsere ajánlott.", "Szombaton 9 és 13 óra között vagyunk nyitva.", "Az ára 9 900 Ft, raktáron van."])

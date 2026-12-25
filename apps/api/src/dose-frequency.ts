@@ -37,16 +37,16 @@ const BESIDE_ITS_PERIOD = new RegExp(
 );
 const ANY_TIMES = new RegExp(TIMES, "g");
 const PERIOD: Record<DosePeriod, RegExp> = {
-  day: /\b(?:daily|a day|per day|every day|naponta|naponkent|napi|napjaban|minden ?nap\w*|minden (?:reggel|este))\b|\/\s*(?:day|nap)\b/,
+  day: /\b(?:daily|a day|per day|every day|naponta|naponkent|napi|napjaban|minden ?nap\w*|minden (?:reggel|este)|(?:reggel|este)n?(?:kent|te))\b|\/\s*(?:day|nap)\b/,
   week: /\b(?:weekly|a week|per week|every week|hetente|hetenkent|heti|minden heten)\b|\/\s*(?:week|het)\b/
 };
 /** How often, said in no count and no period of a dose. */
 const SOME_OTHER_WAY = new RegExp(
-  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|minden masnap|felhetente|havonta|havi|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
+  `\\b(?:(?:${N}|masod|harmad|negyed)[ -]?(?:naponta|naponkent|hetente|hetenkent)|(?:masodik|harmadik|negyedik) (?:nap|het)|masnaponta|minden masnap|minden \\d{1,2}\\.?(?: (?:nap|het)|\\s*$)|felhetente|havonta|havi|(?:gyakra|ritka)bban|surubben|(?:tobb|nehany|par)sz[eo]r|orankent` +
     "|minden (?:etetes|vizcser)[a-z]*|[a-z]+sz[eo]r egy (?:nap|het)|every (?:other|second)|(?:more|less) often)"
 );
-/** "Hétfőn és pénteken add"; the opening hours have such a day too, but nothing is given in them. */
-const ON_A_DAY_OF_THE_WEEK = /\b(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap)[a-z]*\b/;
+/** "Hétfőn és pénteken add", "Hétvégén add", "Sűrűn adagold"; the opening hours have such a day too, but nothing is given in them. */
+const ON_SOME_DAYS = /\b(?:(?:hetfo|kedd|szerda|csutortok|pentek|szombat|vasarnap|hetkoznap|hetveg)[a-z]*|surun|ritkan|folyamatosan)\b/;
 const GIVES = /\b(?:ad[dj]|adhat|adagol|tegy|onts|csepp|hasznal)/;
 const isMorningAndEvening = (s: string): boolean => /\breggel/.test(s) && /\beste/.test(s) && !/\breggel[a-z]* vagy este|\beste[a-z]* vagy reggel/.test(s);
 
@@ -73,7 +73,7 @@ export function readFrequency(sentence: string, names: readonly string[]): { tex
   const rest = folded.replace(BESIDE_ITS_PERIOD, " ");
   // "egyszer" alone is no other frequency, unless a count is said too
   const left = (rest.match(ANY_TIMES) ?? []).filter((times) => (found.length > 0 || oftenOf(times) !== "1") && !(/^\d+x$/.test(times) && names.some((name) => fold(name).split(/\s+/).includes(times))));
-  if (found.length > 1 || left.length > 0 || SOME_OTHER_WAY.test(rest) || isMorningAndEvening(rest) || (ON_A_DAY_OF_THE_WEEK.test(rest) && GIVES.test(rest))) return { text: sentence, often: null };
+  if (found.length > 1 || left.length > 0 || SOME_OTHER_WAY.test(rest) || isMorningAndEvening(rest) || (ON_SOME_DAYS.test(rest) && GIVES.test(rest))) return { text: sentence, often: null };
   if (found.length === 0) return { text: sentence };
   const [match] = found;
   const often = oftenOf((match![2] ?? match![3] ?? match![5])!);
