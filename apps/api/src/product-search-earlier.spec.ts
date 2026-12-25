@@ -364,7 +364,8 @@ describe("the search of a question that names no product", () => {
         assert.equal(guardAnswerDoses("Naponta 9 ml 100 literre.", outcomeForDoseGuard(turn)).ok, false, "the other hit's dose is not the asked product's");
       });
     it("the product named with the customer's litres is the asked one, after another question too", async () => {
-      for (const question of ["Mennyit adagoljak a Fauna Marin AMIN 1000 ml-esből 200 literre?", "200 literes akváriumom van, mennyi Fauna Marin AMIN-t adjak naponta?", "Az akváriumom 200 literes, mennyi AMIN kell?"]) {
+      for (const question of ["Mennyit adagoljak a Fauna Marin AMIN 1000 ml-esből 200 literre?", "200 literes akváriumom van, mennyi Fauna Marin AMIN-t adjak naponta?", "Az akváriumom 200 literes, mennyi AMIN kell?",
+        "200 liter vizem van, mennyi AMIN kell?", "Az akváriumomban 200 liter víz van, mennyi AMIN-t adjak?", "Kétszáz literes rendszerünk van, mennyi AMIN-t adjunk?"]) {
         const own = found([amin, FIXED], ["Fauna Marin Recon X 500ml"]);
         for (const earlier of [[], ["Van Tunze áramoltató?"]]) {
           const { turn, out } = await ask(question, found(["Tunze 6045"]), earlier, { [question]: own });
@@ -576,9 +577,10 @@ describe("what a question names", () => {
     ["nothing", ["És mennyi az ára?", "És hogyan adagoljam?", "Van raktáron?", "Jó egy 200 literes akváriumhoz?", "10 darab 5000 Ft alatt van?",
       "És 300 literre mennyi kell?", "Mennyi kell 200 literhez?", "És 200 literhez mennyit adagoljak?", "És 100 literenként mennyit?", "És 10 000 l-re?", "És egy 200 literesre mennyi kell?", "És a 200 literesembe mennyit tegyek?", "És mennyit adjak naponta?",
       "És mennyit tegyek bele?", "És milyen gyakran adagoljam?", "És mennyi a napi adag?", "És hány cseppet?", "És mire jó?", "És mire való?", "És hogyan működik?", "És meddig elég?",
-      "200 literes akváriumom van, mennyi kell belőle?", "Az akváriumom kb. 200 literes, mennyit adjak?", "200 literes az akváriumom.", "Van egy 1 000 l-es medencénk. Mennyi kell?"]],
+      "200 literes akváriumom van, mennyi kell belőle?", "Az akváriumom kb. 200 literes, mennyit adjak?", "200 literes az akváriumom.", "Van egy 1 000 l-es medencénk. Mennyi kell?",
+      "Van egy 120 literes rendszerünk, mennyi kell belőle?", "200 liter vizem van, mennyit adjak?", "Az akváriumom mérete 200 liter, mennyi kell?", "Az akváriumomban 200 liter víz van, mennyi kell?", "Kétszáz literes akváriumom van, mennyi kell?", "Az akváriumom 1 250 literes, mennyi kell?"]],
     ["pack", ["És az 1 literes mennyibe kerül?", "Van fél literes?", "És a 250 ml-es?", "És egy 10 kg-os?", "És a nagyobb kiszerelés?", "Milyen kiszerelésben kapható?", "És az 1 literesből van?", "És az 1 literest?", "És a 25 kg-osat?", "És a 25 kg-os?", "És az 1 litereset?", "Az 500 ml-esből mennyi kell 200 literre?"]],
-    ["product", [TUNZE, "És a 6105?", "és a hydra?", "Van nagyobb?", "És az Energy 1 literes?", "Hogyan csökkentsem a nitrátot?", "Mennyi a szállítási idő?", "És 300 literre való szűrő?", "Kell egy 200 literes akvárium", "Az akváriumom üvege koszos"]]
+    ["product", [TUNZE, "És a 6105?", "és a hydra?", "Van nagyobb?", "És az Energy 1 literes?", "Hogyan csökkentsem a nitrátot?", "Mennyi a szállítási idő?", "És 300 literre való szűrő?", "Kell egy 200 literes akvárium", "Az akváriumom üvege koszos", "20 liter víz", "Literes flakon"]]
   ] as const)
     for (const question of questions) it(`${names}: ${question}`, () => assert.equal(whatItNames(question), names));
 });

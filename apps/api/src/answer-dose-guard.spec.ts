@@ -1311,7 +1311,7 @@ describe("the dose of another product", () => {
   ];
   const BESIDE = [
     "Az Aquaforest Energy másik jó koralltáp, 5 990 Ft.", "Az Aquaforest Energy koncentrált koralltáp.", "Az Aquaforest Energy 5 990 Ft, készleten van.", "Az Energy adagolásához nézd meg a címkét.", "Az Aquaforest Energy is elérhető nálunk.",
-    "Mindkét kiszerelés kapható.", "A Triton teszttel ellenőrizheted a nitrátot.", "Ha a korallok jól bírják, ez így maradhat.", "Kisebb akváriumnál a felét add.", "Ez az Acropora adatbázisa szerinti adagolás.", "Üdv, Sutyerák.",
+    "Mindkét kiszerelés kapható.", "A Triton teszttel ellenőrizheted a nitrátot.", "Ha a korallok jól bírják, ez így maradhat.", "Ez az Acropora adatbázisa szerinti adagolás.", "Üdv, Sutyerák.",
     "Ezt hasonlóan írja a gyártó is.", "Nagyobb akváriumnál ugyanígy, 100 literenként számolj.", "A maradékot tartsd hűtőben.", "Kérdezz bátran, ha más termék is érdekel.", "A fényre érzékeny állatokat figyeld.",
     "A Red Sea teszttel ellenőrizheted a nitrátot.", "Ha van Triton teszted, mérd a nitrátot.", "A Foxpost automatába is kérheted.", "A halaknak ez nem árt.", "A garnéláknak sem árt.", "A nitrátnál a 10 mg/l alatti érték elég.",
     "A pumpánál ez jól elkeveredik.", "A kövekre ne csepegtesd, ez algásodást okozhat.", "Az Aquaforest Energy adagját nem találom, a kollégák segítenek.", "Az Aquaforest Energy adagolásáról nincs adatom.",
@@ -1535,6 +1535,16 @@ describe("a confirmed dose beside the customer's own litres", () => {
       assert.deepEqual([read(text).result.ok, read(text).leftOut], [true, 0], text);
   });
 
+  /* "neked", "nálad" and "akváriumod" alone are about no amount (barracuda on #196). RED IF one of these costs the dose, after it or before it. */
+  it("a word to the customer, or about their tank, does not stop it", () => {
+    for (const text of [
+      "Szívesen segítek neked mást is keresni.", "Miben segíthetek még neked?", "Hány literes az akváriumod?", "Írd meg, mekkora az akváriumod!", "Milyen korallok vannak az akváriumodban?", "Figyeld az akváriumod vízértékeit.",
+      "A 200 literes akváriumodhoz a gyártó adagját tudom mondani.", "For your 200 litre tank we do not calculate the amount; check the label or ask a colleague.", "Ha megírod, milyen korallok vannak nálad, segítek választani.",
+      "Nálad most milyen a nitrát?", "Egy kollégánk szívesen segít neked.", "Milyen egyéb hatás érte az akváriumodat?", "Nálad mennyire párolog a víz?", "A nagyobb vízcsere több száz liter is lehet.", "A barna korall aranyosabb tónust vehet fel."
+    ])
+      for (const answer of [`${DOSE} ${text}`, `${text} ${DOSE}`]) assert.deepEqual([withoutDoseTalk(answer, found).result.ok, withoutDoseTalk(answer, found).leftOut], [true, 0], answer);
+  });
+
   it("the amount for their tank does not, however it is put in words", () => {
     for (const text of [
       "200 literre ennek a kétszerese kell.", "200 literre ennek a duplája jön ki.", "A te akváriumodra ennek a duplája való.", "Nálad ez a dupláját jelenti.", "200 literre szorozd meg kettővel.", "Szorozd meg 2-vel.",
@@ -1543,6 +1553,13 @@ describe("a confirmed dose beside the customer's own litres", () => {
       "Megduplázod, és kész.", "200 literre 100%-kal több.", "Kétannyi kell.", "200 literre is ez kell.", "A 200 literre a napi mennyiség kell.", "Az akváriumodra a címke szerint jóval több kell.", "200 literre ez a mennyiség kell, kérdezd a kollégánkat.", "Az akváriumodra ezt add a címke szerint.", "That is twice as much for 200 litres.", "Double it."
     ])
       assert.equal(read(text).result.ok, false, text);
+    // in a sentence of its own, with no litres (barracuda on #196), and close to those
+    for (const text of [
+      "Kétszer ekkora adag kell.", "Két adagot adj.", "2 adag kell.", "Ebből kettőt adj.", "Ennek 2x-ese kell.", "Kétszáz literre egy.", "Negyed ml kell.", "Száz ml.", "Húsz csepp kell.", "Tizenöt csepp jár.",
+      "Az adagot a tényleges vízmennyiséggel arányosan számold.", "Az akváriumodra nem kell átszámolni, a napi mennyiség kell.", "Your tank needs one ml.", "Two times that amount for you.", "Háromszor akkora mennyiség kell.",
+      "Kisebb akváriumnál a felét add.", "Neked kettő kell.", "Nálad kettő.", "Az akváriumodba két üveg való.", "Nálad két pohár a jó.", "Az akváriumodhoz egy flakon a jó.", "Az akváriumodba hármat.", "Kétszáz literre a napi mennyiség való.", "Kétszáz literre is így jó.", "Neked ennyi kell.", "Nálad több kell.", "Neked fél is elég.", "Az akváriumodba egy is elég.", "Az akváriumodba belőle egy kupak kell.", "Az akváriumodba ezt a mennyiséget add.", "Nálad ez jó."
+    ])
+      for (const answer of [`${DOSE} ${text}`, `${text} ${DOSE}`]) assert.equal(withoutDoseTalk(answer, found).result.ok, false, answer);
     // and with no dose confirmed, nothing changes for the question of a tank
     assert.equal(guardAnswerDoses("A 200 literes akváriumodba két ATO-tartály is elfér, az egyik kétszer akkora.", found).ok, true);
   });
