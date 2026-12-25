@@ -814,10 +814,10 @@ export type DoseGuardResult =
 
 /** A sentence that gives the dose on without a name we know: "Az energyé is ennyi", "Ez az energy adagja", "Mindkettőre igaz", "A másiknál is ennyi". Every word of it has to be known. */
 const GIVES_IT_ON =
-  /\b(?:(?:ugyan)?(?:ennyi|annyi)\w*|ugyan(?:igy|ugy|ilyen|olyan|az|ez|csak)\w*|szinten|szintugy|detto|same|hasonlo\w*|azonos\w*|(?:meg)?egyez(?:ik|nek|o)\w*|(?:pont|eppen|pontosan) ilyen|egyforma\w*|is (?:igy|ez|igaz|ervenyes|vonatkoz\w*)|ez (?:igaz|ervenyes|vonatkoz\w*)|igy (?:is|ad\w*|hasznal\w*)|mindket\w*(?! kiszereles)|mindharom\w*|mindegyik\w*(?! kiszereles)|masik(?:nal|ra|bol|hoz|e|at|rol))\b|\bez\b.*\b(?:adagja|adagolasa|dozisa)\b/;
-/** "Ezt hasonlóan írja a gyártó is", "Nagyobb akváriumnál ugyanígy, 100 literenként számolj": the same dose again, when nothing else is in the sentence. */
+  /\b(?:(?:ugyan)?(?:ennyi|annyi)\w*|ugyan(?:igy|ugy|ilyen|olyan|az|ez|csak)\w*|szinten|szintugy|detto|same|hasonlo\w*|azonos\w*|(?:meg)?egyez(?:ik|nek|o)\w*|(?:pont|eppen|pontosan) ilyen|egyforma\w*|is (?:igy|ez|igaz|ervenyes|vonatkoz\w*)|ez (?:igaz|ervenyes|vonatkoz\w*)|igy (?:is|ad\w*|hasznal\w*)|mindket\w*(?! kiszereles)|mindharom\w*|mindegyik\w*(?! kiszereles)|masik(?:nal|ra|bol|hoz|e|at|rol)|masik termek(?:nel|hez|re|bol|nek)|(?:barmelyik|egyik)(?:nel|re|bol|hez)|sem? mas)\b|\bez\b.*\b(?:adagja|adagolasa|dozisa)\b/;
+/** "Ezt hasonlóan írja a gyártó is", "Nagyobb akváriumnál ugyanígy, 100 literenként számolj": the same dose again, when no product is spoken of. "A korábban kérdezett termékhez ugyanígy" is another one's. */
 const SAID_AGAIN = /\b(?:hasonloan|ugyanigy|szamolj|szamold|nagyobb|kisebb)\b/g;
-const A_KIND = /\b(?:koralltap|aminosav|sps|lps)\w*/;
+const A_KIND = /\b(?:termek|koralltap|aminosav|sps|lps)\w*/;
 /** Said for a word we do not know ("az energynél"), one of these gives the dose on. */
 const POINTS_BACK =
   /\b(?:ez\w*|enn[ey]\w*|ettol|ekkora\w*|akkora\w*|ilyen|egyez\w*|mennyiseg\w*|mertek\w*|dupla\w*|duplaz\w*|fele|felet|harmad\w*|ketszer\w*|haromszor\w*|eleg|alkalmazhato|kovet\w*|tart(?:s|sd|hat\w*)|se[mn]?|sincs)\b/;
@@ -860,10 +860,13 @@ function whoseDose(all: readonly string[], index: number, holders: readonly stri
     }
   }
   const saysAnother = (text: string) => saysOneOfTheOthers(text, others, holders) || hasAnUnknownName(text, holders);
+  // "Ugyanígy 200 literhez" is another dose
+  const numbersIn = (text: string): string[] => text.match(/\d+(?:[.,]\d+)?/g) ?? [];
+  const hasANumberOfItsOwn = (text: string) => numbersIn(text).some((number) => !numbersIn(raw).includes(number));
   const goesOn = all.some((text, at) => {
     if (at === index) return false;
     const plain = fold(text).replace(EMPHASIS, "");
-    if (GIVES_IT_ON.test(plain) && !(isOnlyOf(text) && saysOnlyADoseOf(text, holders)) && (A_KIND.test(plain) || !saysOnlyADoseOf(plain.replace(SAID_AGAIN, " "), holders))) return true;
+    if (GIVES_IT_ON.test(plain) && !(isOnlyOf(text) && saysOnlyADoseOf(text, holders)) && (A_KIND.test(plain) || hasANumberOfItsOwn(text) || !saysOnlyADoseOf(plain.replace(SAID_AGAIN, " "), []))) return true;
     // right after a dose that names nobody, whoever is named is taken for its owner
     return (saysAnother(text) && ((!isNamedHere && at === index + 1) || !saysOnlyWhatAnotherIs(text, others, holders))) || (POINTS_BACK.test(plain) && saysItForAnUnknown(text, holders));
   });

@@ -253,13 +253,15 @@ export function saysOnlyADoseOf(written: string, names: readonly string[]): bool
 const DESCRIBED = /^(?:szin|novekedes|regeneracio|korall|polip|vitamin|nyomelem|asvany|taplalas|egeszseg|tapanyag|akvarium|rendszer|sps|lps|brutto|ar(?:a|at)?$|aktualis|jelenleg|keszlet|raktar|rendelhet|kaphat|elerhet)/;
 /** The "A" of "Component A" is no article. */
 const SERIES_MARK = /(?<=[\p{L}\d] )\p{Lu}(?![\p{L}\d])/gu;
+/** "... és készleten van.", "... és nálunk elérhető": nothing is named by these. A "van" inside the sentence may have a name after it. */
+const WHERE_OR_WHEN = /\b(?:nalunk|boltban|webshopban|jelenleg|most)\b|\bvan(?=(?: (?:nalunk|boltban|webshopban|jelenleg|most))*\W*$)/g;
 /** Beside the product the sentence tells of, another in small letters: "Az AMIN jó, de az energy is", "3a és 3b": where a name may stand, there is a word we do not know. */
 export function mayTellOfAnother(sentence: string, names: readonly string[]): boolean {
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
   const isKnown = (word: string) => DOSE_SENTENCE_WORDS.has(word) || own.some((name) => isFormOf(name, word));
-  return [...fold(sentence.replace(SIZE, " ").replace(SERIES_MARK, " ")).matchAll(/(?<![a-z0-9])(?:az?|es|vagy|meg|illetve|valamint|mint|plusz)\s+(?=(\d*[a-z][a-z0-9]*)(?:\s+(\d*[a-z][a-z0-9]*))?)/g)].some(
-    // "a vitaminos energy", "az aktuális energy": an adjective, and the name after it
-    ([, word, next]) => !isKnown(word!) && (!DESCRIBED.test(word!) || (/(?:os|es|as|is)$/.test(word!) && next !== undefined && !isKnown(next) && !DESCRIBED.test(next)))
+  return [...fold(sentence.replace(SIZE, " ").replace(SERIES_MARK, " ")).replace(WHERE_OR_WHEN, " ").matchAll(/(?<![a-z0-9])(?:az?|es|vagy|meg|illetve|valamint|mint|plusz)\s+(?=(\d*[a-z][a-z0-9]*)(?:\s+(\d*[a-z][a-z0-9]*))?)/g)].some(
+    // "a vitaminos energy", "és raktáron energy van": the name may stand after an adjective or a word of stock
+    ([, word, next]) => !isKnown(word!) && (!DESCRIBED.test(word!) || (/(?:os|es|as|is)$|^(?:keszlet|raktar|rendelhet|kaphat|elerhet)/.test(word!) && next !== undefined && !isKnown(next) && !DESCRIBED.test(next)))
   );
 }
 
@@ -269,18 +271,22 @@ export function saysOneOfTheOthers(sentence: string, others: readonly string[], 
   const said = (sentence.match(/\p{L}+/gu) ?? []).map(fold);
   return others.some((name) => {
     const { telling, capitals } = tellingWords(name);
-    return [...telling, ...capitals].some((word) => !own.includes(word) && said.some((one) => isFormOf(word, one)));
+    return [...telling, ...capitals].some((word) => !own.includes(word) && said.some((one) => isFormOf(word, one) || (word.length >= 4 && /^[aeou]?d$/.test(one.slice(word.length)) && one.startsWith(word))));
   });
 }
 /** A capital inside the sentence that is neither these products' nor a usual abbreviation: another product nobody found. */
-const USUAL_CAPITALS = /^(?:sps|lps|kh|ph|ro|no|po|ca|mg|uv|led|ft|fixed|acropora|sutyerak)$/;
+const USUAL_CAPITALS = /^(?:sps|lps|kh|ph|ro|no|po|ca|mg|uv|led|ft|fixed|acropora|sutyerak|foxpost|gls)$/;
 export function hasAnUnknownName(written: string, names: readonly string[]): boolean {
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
-  // "a Triton teszttel ellenőrizheted a nitrátot"
-  const aTest = /(?<!\p{L})\p{L}*teszt/iu.test(written);
-  return [...withoutWrittenOut(written).matchAll(/\p{L}+/gu)].slice(1).some(([word]) => {
+  const words = [...withoutWrittenOut(written).matchAll(/\p{L}+/gu)].map(([word]) => word);
+  const isTest = (at: number) => /^[a-z]*teszt/.test(fold(words[at] ?? ""));
+  const isMaker = (at: number) => MAKERS.has(fold(words[at] ?? "")) || /^red sea$/.test(fold(`${words[at]} ${words[at + 1]}`)) || /^red sea$/.test(fold(`${words[at - 1]} ${words[at]}`));
+  return words.some((word, at) => {
+    if (at === 0) return false;
     const folded = fold(word);
-    return /^\p{Lu}/u.test(word) && !(aTest && MAKERS.has(folded)) && !DOSE_SENTENCE_WORDS.has(folded) && !USUAL_CAPITALS.test(folded) && !own.some((name) => isFormOf(name, folded));
+    // "a Triton teszttel", "a Red Sea teszttel": the maker right before the test, and no other
+    if (isMaker(at) && (isTest(at + 1) || (isMaker(at + 1) && isTest(at + 2)))) return false;
+    return /^\p{Lu}/u.test(word) && !DOSE_SENTENCE_WORDS.has(folded) && !USUAL_CAPITALS.test(folded) && !own.some((name) => isFormOf(name, folded));
   });
 }
 
@@ -291,14 +297,14 @@ export function hasAnUnknownName(written: string, names: readonly string[]): boo
 const OF_ANOTHER = new Set(
   `a az es is egy de meg pedig viszont illetve valamint vagy ami amely jo valasztas masik koralloknak korallokhoz szamara valo szant keszult tartalmazo koncentralt folyekony premium
   ar ara brutto netto ft huf forint jelenleg aktualis most van nincs keszleten raktaron kaphato rendelheto elerheto nalunk boltban webshopban
-  ml g kg l liter db kiszereles kiszerelesben kiszerelesu nem termek`
+  ml g kg l liter db kiszereles kiszerelesben kiszerelesu nem termek segit segitenek segitunk biztosan olcsobb`
     .split(/\s+/)
     .filter(Boolean)
 );
 const WHAT_IT_IS = /^[a-z]*(?:tap|kiegeszito|keverek|koncentratum|komplex|koktel|keszitmeny|formula|eleseg|eledel|adalek|aminosav|vitamin|nyomelem|potlo)(?:ok|ak|ek)?(?:at|et|t)?$/;
 /** With these its dose may be spoken of. */
-const NOT_KNOWN = /^(?:cimke[a-z]*|kolleg[a-z]*|tudom|tudjuk|latom|latjuk|ismerem|szerepel|talalom|talalod|talalhato|megtalalod|kerdezd|nezd|adat|adatunk|adatot)$/;
-const ITS_DOSE = /^(?:adag(?:ja|jat|ot|olasa|olasat|olasahoz|olasarol|olast)?|pontos|kerlek|meg|gyartoi)$/;
+const NOT_KNOWN = /^(?:cimke[a-z]*|kolleg[a-z]*|tudom|tudjuk|latom|latjuk|ismerem|szerepel|talalom|talalod|talalhato|megtalalod|kerdezd|nezd|adat|adatunk|adatom|adatot)$/;
+const ITS_DOSE = /^adag(?:ja|jat|jarol|olasa|olasat|olasahoz|olasarol|olast)$/;
 /** "Az Energynél", "az Energyre": not the product, but something said for it as well. */
 const isForIt = (word: string): boolean => /(?:b[oe]l|n[ae]l|r[ae]|h[oe]z|v[ae]l|nak|nek|ert)$/.test(fold(word)) || /é$/iu.test(word);
 export function saysOnlyWhatAnotherIs(written: string, others: readonly string[], names: readonly string[]): boolean {
@@ -306,14 +312,17 @@ export function saysOnlyWhatAnotherIs(written: string, others: readonly string[]
   const theirs = others.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
   const words = [...written.matchAll(/\p{L}+/gu)].map(([word]) => word);
   const isUnknown = words.some((word) => NOT_KNOWN.test(fold(word)));
+  // "Az Energy adagja az AMIN adagja, nézd a címkét", "Az Energynél 2 adag": where its dose is spoken of, neither the dosed product nor a number may stand
+  const ofItsDose = words.some((word) => /^adag/.test(fold(word)));
+  if (ofItsDose && /\d/.test(written.replace(SIZE, " ").replace(MONEY, " "))) return false;
   let content = 0;
   return (
     words.every((word, at) => {
       const plain = fold(word);
       if (OF_ANOTHER.has(plain)) return (content += /^(?:az?|es|is|de|meg|pedig|viszont|nem|van|most|jo)$/.test(plain) ? 0 : 1), true;
-      if (WHAT_IT_IS.test(plain) || (isUnknown && (NOT_KNOWN.test(plain) || ITS_DOSE.test(plain)))) return content++, true;
-      if (own.some((name) => isFormOf(name, plain))) return true;
+      if (WHAT_IT_IS.test(plain) || (isUnknown && (NOT_KNOWN.test(plain) || ITS_DOSE.test(plain) || /^(?:pontos|kerlek|gyartoi)$/.test(plain)))) return content++, true;
       if (theirs.includes(plain)) return true;
+      if (own.some((name) => isFormOf(name, plain))) return !ofItsDose;
       const isName = theirs.some((name) => isFormOf(name, plain)) || (at > 0 && /^\p{Lu}/u.test(word));
       return isName && (isUnknown || !isForIt(word));
     }) && content > 0
@@ -321,7 +330,7 @@ export function saysOnlyWhatAnotherIs(written: string, others: readonly string[]
 }
 
 /** After the article a word we do not know, "for" it or "of" it: "az energynél", "az energyből". The usual ones are what the dose is given to, or when. */
-const USUAL_AFTER_AN_ARTICLE = /^(?:adag|gyarto|forgalmaz|termek|cimke|flakon|uveg|hasznalat|kezd|kesobb|elso|kovetkezo|vizcser|etetes|medence|akvari|rendszer|aramlas|viz|napi|heti|megadott|fenti|teljes|dozis|leiras|utmutat|teszt|mer(?:es|t)|sajat|kisebb|nagyobb|kezdet|vilagit|lampa|lehabzo|sump)/;
+const USUAL_AFTER_AN_ARTICLE = /^(?:adag|gyarto|forgalmaz|termek|cimke|flakon|uveg|hasznalat|kezd|kesobb|elso|kovetkezo|vizcser|etetes|medence|akvari|rendszer|aramlas|viz|napi|heti|megadott|fenti|teljes|dozis|leiras|utmutat|teszt|mer(?:es|t)|sajat|kisebb|nagyobb|kezdet|vilagit|lampa|lehabzo|sump|(?:hala?|garnela|allato?|algak?|homok|szuro|pumpa|kove)k?(?:nal|nel|nak|nek|ra|re|hoz|hez|val|vel)$|(?:nitrat|foszfat)(?:nal|nak)$)/;
 export function saysItForAnUnknown(written: string, names: readonly string[]): boolean {
   const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
   return [...written.matchAll(/(?<!\p{L})(?:az?|for)\s+(?=(\p{L}+))/giu)].some(([, word]) => {
