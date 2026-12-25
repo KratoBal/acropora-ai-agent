@@ -96,6 +96,7 @@ const DOSE_SENTENCE_WORDS = new Set(
   javasol javasolja ir irja hivatalos katalogus katalogusunk csomagolas csomagolason forgalmazo adatai alapjan iranyado megerositett ellenorzott cimke cimkeje cimken cimkejen szereplo
   gyarto gyartoi gyartoja oldala dokumentuma ajanlas ajanlasa ajanlott javasolt javaslat javaslata szerint pontos pontosan fix valtozatlan valtozatlanul
   ft liter literre literhez literenkent ml csepp viz vizhez akvariumvizre akvariumvizhez akvariumvizenkent akvarium akvariumhoz akvariumodhoz akvariumviz rendszer termek termekhez termeknek korabban kerdezett
+  eseten is mennyisegben ajanlottan vonatkozik ervenyes
   sps lps koralltap aminosav`
     .split(/\s+/)
     .filter(Boolean)
@@ -137,7 +138,7 @@ const withoutWrittenOut = (sentence: string): string =>
 /**
  * MAY A DOSE THAT IS KNOWN FOR ONE PRODUCT ONLY STAND IN THIS SENTENCE (acrobot 80427: the wrong product's dose is the dearest mistake)? Every word with a capital has to be
  * the product's own (any word of its name) or on the list above, so another product stops it without anybody knowing its name. A capital we do not know is a refusal too many.
- * It does not see another product in small letters, so the guard asks for `saysAnyOf`, or `hasNoSubjectOfItsOwn`, as well; "az AMIN és az energy adagja" is what the two together still let out.
+ * It does not see another product in small letters: `saysOnlyADoseOf` and `mayTellOfAnother` do.
  */
 export function speaksOnlyOf(written: string, names: readonly string[]): boolean {
   const sentence = withoutWrittenOut(written);
@@ -146,5 +147,135 @@ export function speaksOnlyOf(written: string, names: readonly string[]): boolean
   return (sentence.match(/\p{L}+/gu) ?? []).every((word) => {
     const folded = fold(word);
     return !/\p{Lu}/u.test(word) || DOSE_SENTENCE_WORDS.has(folded) || /^(?:[lt]|[a-z]?h)$/.test(folded) || own.some((name) => isFormOf(name, folded));
+  });
+}
+
+/**
+ * THE ELEMENT IN A NAME, however it is written: "Elementals Strontium (Sr) Stroncium" says one thing three times, and an answer says it once. From the element names of the 1981 product
+ * names of 2026-12-24.
+ */
+const ELEMENTS = new Map(
+  Object.entries({
+    b: "boron bor", ba: "barium", br: "bromine brom bromide", ca: "calcium kalcium", co: "cobalt kobalt", cr: "chrom chromium krom", cu: "copper rez", f: "fluor fluorid fluoride fluorine",
+    fe: "iron vas", i: "iodin iodine iodum jod", k: "kalium potassium", kh: "carbonate karbonat", li: "lithium litium", mg: "magnesium magnezium", mn: "mangan manganese",
+    mo: "molybdenum molibdenum", n: "nitrat nitrate nitrogen no3", ni: "nickel nikkel", p: "phosphate foszfat phosphorus po4", ru: "rubidium", s: "sulphur sulphate ken", se: "selen szelen", sr: "strontium stroncium",
+    v: "vanadium", zn: "cink zinc"
+  }).flatMap(([symbol, names]) => names.split(" ").map((name) => [name, symbol] as const))
+);
+/** "4x250 ml" and "3 x 5000ml" are packs; the "10x" of "Strontium 10x 100ml" is the strength, and stays. */
+const SIZE = /(?:\d+(?:[x\u00d7]|\s+[x\u00d7]\s*))?\d+(?:[.,]\d+)?\s*(?:ml|mg|g|gr|gramm|kg|l|liter)(?![\p{L}\d])/giu;
+/** Money, and a number written in groups. */
+const MONEY = /\d{1,3}(?:[ .\u00a0]\d{3})+|\d+(?=\s*(?:Ft|HUF|forint))/gu;
+interface Part {
+  word: string;
+  /** The same for each way of writing an element, "+" and "plus". */
+  as: string;
+  capital: boolean;
+}
+const elementOf = (word: string): string | undefined => {
+  for (let end = word.length; end >= 3; end--) {
+    const symbol = ELEMENTS.get(word.slice(0, end));
+    if (symbol !== undefined && isFormOf(word.slice(0, end), word)) return symbol;
+  }
+  return undefined;
+};
+const partsOf = (text: string): Part[] =>
+  (text.replace(SIZE, " ").replace(MONEY, " ").match(/[\p{L}\d]+|\+/gu) ?? []).map((written) => {
+    const word = fold(written);
+    return { word, as: written === "+" ? "plus" : elementOf(word) ?? word, capital: /^\p{Lu}/u.test(written) };
+  });
+/** "A" and "3b": what tells one member of a series from the next. */
+const isMark = ({ as }: Part): boolean => as.length <= 2 || /\d/.test(as) || as === "plus";
+
+/** In small letters in a name, and still another product: "Phos-Out 4 folyékony", "Magnesium Pro instant". */
+const FORMS = new Set("folyekony granulalt liquid instant gel pellet flake".split(" "));
+/** The name proper: before the dash that begins the description. "Modern Reef - Mag 500ml" and "Acropora - Jód - Fluor komplex" have only a maker or one bare word before the first, and "Blue Life - Coral Curry"
+ * goes on with a name. */
+function nameProper(name: string): string {
+  const pieces = name.split(/\s+-\s*|\s*-\s+/);
+  let taken = 1;
+  while (taken < pieces.length) {
+    const own = partsOf(pieces.slice(0, taken).join(" ")).filter(({ word }) => !MAKERS.has(word));
+    if (own.length > 0 && pieces[taken - 1]!.search(SIZE) >= 0) break;
+    const capitals = (pieces[taken]!.match(/(?<![\p{L}\d])\p{Lu}/gu) ?? []).length;
+    if (!/^\p{Lu}/u.test(pieces[taken]!) || (own.length > 1 && capitals < 2)) break;
+    taken++;
+  }
+  return pieces.slice(0, taken).join(" ");
+}
+
+/**
+ * DOES THE TEXT SAY THIS PRODUCT, AND NOT ANOTHER OF ITS SERIES (card 2cb451f5)? "Component A" and "Component B", "Triton 3a" and "3b", "Elementals Mg" and "Elementals Sr" share every
+ * other word, and one word of the name was enough. So every word of the name proper that has a capital or a number has to be said, in one place; the maker, the size, the words in
+ * small letters and what a bracket adds may be left out. A name that goes on ("Reef Energy Plus" after "Reef Energy", "AMIN + ...") is a longer name, another product's.
+ */
+export function saysInFull(text: string, name: string): boolean {
+  const proper = nameProper(name);
+  const own = partsOf(proper);
+  const bracketed = new Set(partsOf([...proper.matchAll(/\(([^)]*)\)/g)].map(([, inside]) => inside).join(" ")).filter(({ as }) => ![...ELEMENTS.values()].includes(as)).map(({ as }) => as));
+  const needed = new Set(own.filter((part) => (part.capital || isMark(part) || FORMS.has(part.word)) && !MAKERS.has(part.word) && !bracketed.has(part.as)).map(({ as }) => as));
+  if (needed.size === 0) return false;
+  const said = partsOf(text);
+  /** Where in the name this word of the text stands; a mark only as it is written ("a" is the article) and after an earlier word of the name, or the maker's place. */
+  const placeOf = (part: Part, before: number): number => {
+    if (isMark(part) && part.word === part.as && part.as !== "plus" && /^\p{L}/u.test(part.word) && !part.capital) return -1;
+    return own.findIndex((one, at) => (one.as === part.as || isFormOf(one.word, part.word)) && (!isMark(one) || one.word !== one.as || (before >= 0 && before < at) || (one.as !== "a" && own.slice(0, at).every(({ word }) => MAKERS.has(word)))));
+  };
+  const isOfALongerName = (one: Part | undefined): boolean =>
+    one !== undefined && (one.as === "plus" || /\d/.test(one.word) || (one.capital && !DOSE_SENTENCE_WORDS.has(one.word) && !MAKERS.has(one.word) && one.word !== "ft"));
+  for (let from = 0; from < said.length; from++) {
+    if (isOfALongerName(said[from - 1]) && placeOf(said[from - 1]!, 0) < 0) continue;
+    const found = new Set<string>();
+    let at = from;
+    for (let before = -1; at < said.length && at - from <= 2 * own.length; at++) {
+      const place = placeOf(said[at]!, before);
+      if (place < 0) break;
+      found.add(own[place]!.as);
+      before = place;
+    }
+    if (![...needed].every((one) => found.has(one))) continue;
+    if (!isOfALongerName(said[at])) return true;
+  }
+  return false;
+}
+
+/** The water and the corals the dose is for, with their endings; "vízteszt" and "korallragasztó" are none of them. */
+const WHAT_GETS_IT = /^(?:(?:akvarium)?viz|(?:tengeri)?akvarium|(?:tenger|sos)viz|korall|korallok)(?:re|ra|hez|hoz|ben|ban|ed|od|edhez|odhoz|nel|nal|nek|nak|enkent|onkent)?$/;
+/** The same in English, for whoever asks in it: "The dose of ... is 0.5 ml per 100 l daily". */
+const IN_ENGLISH = /^(?:the|of|is|for|per|in|to|s|dose|dosage|daily|weekly|day|week|every|once|add|use|water|aquarium|according|manufacturer|recommended)$/;
+/** Is every word of the sentence one a dose sentence is made of, or a word of these products? Another product in small letters is neither ("az AMIN és az energy adagja"). */
+export function saysOnlyADoseOf(written: string, names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  return (fold(withoutWrittenOut(written)).match(/[a-z]+/g) ?? []).every((word) => DOSE_SENTENCE_WORDS.has(word) || WHAT_GETS_IT.test(word) || IN_ENGLISH.test(word) || /^(?:[ltz]|b[ao]l|b[eo]l)$/.test(word) || own.some((name) => isFormOf(name, word)));
+}
+
+/** What a product is for, after "a" and "és" in a sentence that describes it: "ami a színekre, növekedésre és regenerációra van kihegyezve", "aminosav- és vitaminkomplex". */
+const DESCRIBED = /^(?:szin|novekedes|regeneracio|korall|polip|vitamin|nyomelem|asvany|taplalas|egeszseg|tapanyag|akvarium|rendszer|sps|lps|brutto|ar(?:a|at)?$|aktualis|jelenleg)/;
+/** The "A" of "Component A" is no article. */
+const SERIES_MARK = /(?<=[\p{L}\d] )\p{Lu}(?![\p{L}\d])/gu;
+/** Beside the product the sentence tells of, another in small letters: "Az AMIN jó, de az energy is", "3a és 3b": where a name may stand, there is a word we do not know. */
+export function mayTellOfAnother(sentence: string, names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  return [...fold(sentence.replace(SIZE, " ").replace(SERIES_MARK, " ")).matchAll(/(?<![a-z0-9])(?:az?|es|vagy|meg|illetve|valamint|mint|plusz)\s+(?=(\d*[a-z][a-z0-9]*))/g)].some(
+    ([, word]) => !DOSE_SENTENCE_WORDS.has(word!) && !DESCRIBED.test(word!) && !own.some((name) => isFormOf(name, word!))
+  );
+}
+
+/** Does the sentence say one of the other found products, in any case, by a word these ones do not have? */
+export function saysOneOfTheOthers(sentence: string, others: readonly string[], names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  const said = (sentence.match(/\p{L}+/gu) ?? []).map(fold);
+  return others.some((name) => {
+    const { telling, capitals } = tellingWords(name);
+    return [...telling, ...capitals].some((word) => !own.includes(word) && said.some((one) => isFormOf(word, one)));
+  });
+}
+/** A capital inside the sentence that is neither these products' nor a usual abbreviation: another product nobody found. */
+const USUAL_CAPITALS = /^(?:sps|lps|kh|ph|ro|no|po|ca|mg|uv|led|ft|fixed|acropora)$/;
+export function hasAnUnknownName(written: string, names: readonly string[]): boolean {
+  const own = names.flatMap((name) => name.match(/\p{L}+/gu) ?? []).map(fold);
+  return [...withoutWrittenOut(written).matchAll(/\p{L}+/gu)].slice(1).some(([word]) => {
+    const folded = fold(word);
+    return /^\p{Lu}/u.test(word) && !DOSE_SENTENCE_WORDS.has(folded) && !USUAL_CAPITALS.test(folded) && !own.some((name) => isFormOf(name, folded));
   });
 }

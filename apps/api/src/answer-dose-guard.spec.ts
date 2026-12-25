@@ -1225,6 +1225,86 @@ describe("a dose of a found product nobody named", () => {
 });
 
 /*
+  WHOSE DOSE IT IS (card 2cb451f5; barracuda 80700, 80711). In a series the names share every word but one, and one shared word was enough: of some 11 000 pairs of real names 158 let the dose of
+  one out on the other's name, and 1100 did when that name stood in small letters. RED IF a dose leaves on the name of another of the series or on a part of the name, on a name in small
+  letters, or when the other product stands further up or after the dose; OR IF the right name, written as the shop writes it, stops.
+*/
+describe("the dose of another product", () => {
+  const N = "naponta 0,5 ml 100 liter vízhez";
+  const fact = [{ field: "dosing", value: "0.5 ml/100 L/day" }];
+  const amin = "Fauna Marin AMIN 1000ml - aminosav, koralltáp";
+  const found = (name: string, others: string[] = [], asked = false): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name, knowledge: fact }, ...others.map((other) => ({ name: other }))], ...(asked ? { askedFor: [name] } : {}) } });
+  const told = (said: string) => [`A(z) ${said} adagja ${N}.`, `A(z) ${said} jó választás. Az adagja ${N}.`, `**${said}**\n\nAdagolás:\n- ${N}`];
+  const SERIES: readonly [name: string, others: string[], right: string[], wrong: string[]][] = [
+    ["Aquaforest Component B 200ml", ["Aquaforest Component A 200ml", "Aquaforest Component C 200ml"], ["Aquaforest Component B", "Component B"], ["Aquaforest Component A", "Component C", "Aquaforest Component", "Component", "Component B és C", "Component B+C", "component a"]],
+    ["Triton Core7 Other Method Reef Supplements 3a 1000ml", ["Triton Core7 Other Method Reef Supplements 3b 1000ml"], ["Triton Core7 Other Method Reef Supplements 3a"], ["Triton Core7 Other Method Reef Supplements 3b", "Triton 3b", "Triton Core7 Other Method Reef Supplements", "Triton Core7 Other Method Reef Supplements 3a és 3b"]],
+    ["RedSea Reef Energy Coral Nutrition A 500ml", ["RedSea Reef Energy Coral Nutrition B 500ml"], ["RedSea Reef Energy Coral Nutrition A"], ["RedSea Reef Energy Coral Nutrition B", "Reef Energy B", "Reef Energy", "Reef Energy Plus"]],
+    ["Fauna Marin Elementals Strontium (Sr) Stroncium 1000ml", ["Fauna Marin Elementals Mg 1000ml Magnézium növelő"], ["Fauna Marin Elementals Strontium", "Elementals Sr", "Fauna Marin Elementals stroncium"], ["Fauna Marin Elementals Mg", "Elementals", "Fauna Marin Elementals magnézium", "Fauna Marin Elementals KH"]],
+    ["Fauna Marin Trace 1 Metallic Color & Grow Effect - nyomelem Ballinghoz 250ml", [], ["Fauna Marin Trace 1 Metallic Color & Grow Effect"], ["Fauna Marin Trace 2 Metallic Metabolic Color Effect", "Trace 2", "Trace"]],
+    ["Coral Essentials - Coral Power Trace A 50ml", [], ["Coral Essentials Coral Power Trace A", "Coral Power Trace A"], ["Coral Power Trace B", "Coral Essentials", "Coral Power"]],
+    ["Microbe-Lift Phos-Out 4 folyékony foszfátmegkötő 473ml", [], ["Microbe-Lift Phos-Out 4 folyékony"], ["Microbe-Lift Phos-Out 4 granulált", "Microbe-Lift Phos-Out 4"]],
+    ["Triton Strontium 10x 100ml - sűrített oldat", [], ["Triton Strontium 10x"], ["Triton Strontium"]],
+    ["Triton Strontium 1000 ml", [], ["Triton Strontium"], ["Triton Strontium 10x", "Triton Strontium+"]],
+    ["Modern Reef Phosphate P- 1000ml foszfátmegkötő", [], ["Modern Reef Phosphate P-"], ["Modern Reef P+ Phosphate"]]
+  ];
+  for (const [name, others, right, wrong] of SERIES)
+    it(`in a series: ${name}`, () => {
+      // the other one may be missing from what was found, and is then unknown
+      for (const outcome of [found(name, others), found(name)]) {
+        for (const said of right) for (const text of told(said)) assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
+        for (const said of wrong) for (const text of told(said)) assert.equal(guardAnswerDoses(text, outcome).ok, false, text);
+      }
+    });
+  it("the article is not the \"A\" of a series", () => {
+    const outcome = found("Aquaforest Component A 200ml");
+    assert.equal(guardAnswerDoses(`Az Aquaforest Component A a gyártó szerint ${N}.`, outcome).ok, true);
+    assert.equal(guardAnswerDoses(`Az Aquaforest Component a gyártó szerint ${N}.`, outcome).ok, false);
+  });
+  it("two names with the same words in capitals: the small ones have to tell which", () => {
+    const outcome = found("Aqua Biotica Nori kék 50ml", ["Aqua Biotica Nori zöld 50ml"]);
+    assert.equal(guardAnswerDoses(`Az Aqua Biotica Nori kék adagja ${N}.`, outcome).ok, true);
+    assert.equal(guardAnswerDoses(`Az Aqua Biotica Nori adagja ${N}.`, outcome).ok, false);
+  });
+
+  const STOPS = [
+    // in small letters
+    `Az energy jó választás. Az adagja ${N}.`, `Az AMIN és az energy adagja ${N}.`, `Az energy és az AMIN adagja ${N}.`, `Az AMIN jó, de az energy is. Az adagja ${N}.`, `**energy**\n- ${N}`, `Válaszd inkább az energyt. Az adagja ${N}.`,
+    // two sentences further up, or under a heading
+    `Az energy jó választás. SPS koralltáp. Az adagja ${N}.`, `Az Energy jó választás. SPS koralltáp. Az adagja ${N}.`, `Az energy jó választás.\n\nKoralltáp.\n\nAdagolás:\n- ${N}`, `Az energy és az AMIN adagja azonos. Jó választás. Az AMIN adagja ${N}.`,
+    // after the dose
+    `Az adagja ${N}. Ez az Energy adagja.`, `Az adagja ${N}. Ez az energy adagja.`, `Az AMIN adagja ${N}. Az Energy adagja ugyanennyi.`, `Az AMIN adagja ${N}. Jó választás. Az energyé is ennyi.`, `Az AMIN adagja ${N}. Az energyt is így adagold.`,
+    `Az AMIN adagja ${N}. Az Energyből is.`, `Az AMIN adagja ${N}. Ez az energyre is igaz.`, `Naponta 0,5 ml 100 liter vízhez. Az Energy koralltáp.`
+  ];
+  const GOES = [
+    `Az AMIN adagja ${N}. Az Energy adagolását a címkén találod.`, `Az Aquaforest Energy adagját nem tudom. Az AMIN adagja ${N}.`, `Az AMIN adagja ${N}. Az Aquaforest Energy 50 ml ára 5 990 Ft.`, `Az AMIN adagja ${N}. Az Aquaforest Energy is jó választás.`,
+    `1. Fauna Marin AMIN 1000 ml, 29 990 Ft\n2. Aquaforest Energy 50 ml, 5 990 Ft\n\nA Fauna Marin AMIN adagja ${N}.`, `Az AMIN adagja ${N}. Kezdd kisebb adaggal, és figyeld a korallokat.`,
+    // word for word from the recorded answers of 2026-12-24
+    "A Fauna Marin AMIN egy aminosav‑ és vitaminkomplex koralloknak, ami a színekre, növekedésre és regenerációra van kihegyezve.\n\nA Fauna Marin AMIN 1000 ml bruttó ára: **29 990 Ft**.  \n\nAz ajánlott adagolás a forgalmazó adatai szerint: **0,5 ml / 100 liter / nap**.",
+    "A Fauna Marin AMIN egy aminosavas‑vitaminos koralltáp, amelyet napi, folyamatos adagolásra terveztek korallos tengeri akváriumokhoz.\n\nA gyártó és a forgalmazó adatai szerint az ajánlott adagolás:\n**0,5 ml / 100 liter akváriumvíz / nap.**\n\nEz fix, általános adagolási ajánlás ehhez a termékhez; pontosabb beállításhoz érdemes figyelni a korallok reakcióját (polipnyílás, színek, algásodás), de konkrétan ennél a terméknél további gyártói táblázatot nem látunk.",
+    "A **Fauna Marin AMIN 1000 ml** adagolása a forgalmazó ellenőrzött adatai szerint **naponta 0,5 ml minden 100 liter akváriumvízhez**. A gyártó oldala is fix adagolást jelez; ez az információ gépi kiolvasásból származik, és kolléga még nem ellenőrizte."
+  ];
+  // the customer named the AMIN or nobody did, and the other one was found or was not
+  for (const [asked, others] of [[true, []], [true, ["Aquaforest Energy 50ml"]], [false, []], [false, ["Aquaforest Energy 50ml"]]] as const)
+    it(`beside another product (asked: ${asked}, found: ${others.length > 0})`, () => {
+      const outcome = found(amin, [...others], asked);
+      for (const text of STOPS) assert.equal(guardAnswerDoses(text, outcome).ok, false, text);
+      // with no article before it, only a found name is known in small letters
+      if (others.length > 0) assert.equal(guardAnswerDoses(`Az AMIN kifogyott, van energy. Az adagja ${N}.`, outcome).ok, false);
+      // the "50 ml" of a product that was not found is no known pack, and stops as before
+      for (const text of GOES) if (others.length > 0 || !text.includes("Energy 50 ml")) assert.equal(guardAnswerDoses(text, outcome).ok, true, text);
+    });
+  it("reads an answer full of names and doses in time", () => {
+    const outcome = found(amin, SERIES.map(([name]) => name), true);
+    for (const piece of ["Component A ", "AMIN ", "3a ", "+ ", "ez ", "Mg ", "Fauna Marin AMIN 1000 ml ", `Az adagja ${N}. `, "az AMIN és ", "x"]) {
+      const text = piece.repeat(Math.ceil(4000 / piece.length));
+      const start = performance.now();
+      guardAnswerDoses(`Az AMIN jó. ${text} Az adagja ${N}. ${text}`, outcome);
+      assert.ok(performance.now() - start < 3000, piece);
+    }
+  });
+});
+
+/*
   THE FIVE GOOD ANSWERS OF THE TEST AI ON 2026-12-24 THAT WERE REPLACED (acrobot 80686), word for word; the one on SPS came three times. RED IF one of them stops again, OR if the
   bracket or the missing amount becomes a way out for another product's dose, or for an amount written in words.
 */

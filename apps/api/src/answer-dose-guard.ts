@@ -1,4 +1,7 @@
-import { hasNoSubjectOfItsOwn, namesProduct, saysAnyOf, speaksOnlyOf } from "./product-name-words.js";
+import {
+  hasAnUnknownName, hasNoSubjectOfItsOwn, mayTellOfAnother, namesProduct, saysAnyOf, saysInFull, saysOneOfTheOthers, saysOnlyADoseOf, speaksOnlyOf
+} from "./product-name-words.js";
+import { isSameProduct } from "./product-pack.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -809,6 +812,61 @@ export type DoseGuardResult =
       sentence: string;
     };
 
+/** A sentence that gives the dose on: "Az energyé is ennyi", "Ez az Energy adagja", "Az energyt is így adagold", "Ez az energyre is igaz". */
+const GIVES_IT_ON = /\b(?:(?:ugyan)?(?:ennyi|annyi)\w*|ugyan(?:igy|ugy|ilyen|olyan|az|ez|csak)\w*|szinten|hasonlo\w*|azonos\w*|megegyez\w*|egyforma\w*|is (?:igy|ez|igaz|ervenyes|vonatkoz\w*)|ez (?:igaz|ervenyes|vonatkoz\w*)|igy (?:is|ad\w*|hasznal\w*))\b|\bez\b.*\b(?:adagja|adagolasa|dozisa)\b/;
+/** Beside another product's name: its dose is spoken of, */
+const OF_ITS_DOSE = /\b(?:adag\w*|dozis\w*|naponta|hetente|napi|heti|adj\w*|igy)\b|\bis\W*$/;
+/** unless it says that we do not know it, or where it stands. */
+const NOT_KNOWN = /\b(?:cimke\w*|kolleg\w*|nem (?:tud\w*|lat\w*|ismer\w*|szerepel\w*|talal\w*)|nincs)\b/;
+
+/**
+ * WHOSE IS A CONFIRMED DOSE (acrobot 80673; card 2cb451f5)? It leaves only as the dose of a product that has it, said in full (`saysInFull`):
+ *  - in its own sentence, and then every other word there is one a dose sentence is made of, so another product in small letters stops it without anybody knowing its name; or
+ *  - in the nearest sentence above that has a subject, when its own has none. Farther than a heading away, or with no such sentence, only the product the customer named has it.
+ * And no other sentence may give it on to another product, before it or after it.
+ */
+function whoseDose(all: readonly string[], index: number, holders: readonly string[], found: readonly string[], askedFor: readonly string[], read: Map<string, boolean>): "its own" | "another's" | "nobody's" {
+  const raw = all[index]!;
+  const others = found.filter((name) => !holders.some((holder) => holder === name || isSameProduct(holder, name)));
+  // many sentences of a dose read the same ones above them
+  const isSaid = (text: string): boolean => {
+    const key = `${holders.join("\n")}\n\n${text}`;
+    const known = read.get(key) ?? saysOneHolder(text);
+    read.set(key, known);
+    return known;
+  };
+  // two found products with the same words in capitals ("Nori kék", "Nori zöld"): the small ones tell which
+  const saysOneHolder = (text: string) =>
+    holders.some((holder) => saysInFull(text, holder) && others.every((other) => !saysInFull(text, other) || (text.match(/\p{L}+/gu) ?? []).some((word) => wordsIn(holder).has(fold(word)) && !wordsIn(other).has(fold(word)))));
+  const isOnlyOf = (text: string) => speaksOnlyOf(text, holders) && !saysOneOfTheOthers(text, others, holders);
+  const isNamedHere = isSaid(raw);
+  if (isNamedHere) {
+    if (!isOnlyOf(raw) || !saysOnlyADoseOf(raw, holders)) return "another's";
+  } else {
+    // a part of the name ("a Component adagja") is a subject too, and may be another one's of the series
+    if (!hasNoSubjectOfItsOwn(raw, holders)) return saysAnyOf(raw, holders) ? "another's" : "nobody's";
+    // to find who was spoken of, everything without a subject ("SPS koralltáp.", a price, a heading) is passed over
+    let above = index - 1;
+    while (above >= 0 && !isSaid(all[above]!) && (hasNoSubjectOfItsOwn(all[above]!, holders) || saysOnlyADoseOf(all[above]!, []))) above--;
+    // the name stands right above, with one bare heading between ("Az AMIN ... . / A gyártó ajánlása szerint: / - 0,5 ml ..."), or the customer named the product
+    const isNear = above === index - 1 || (above === index - 2 && /:[\s*_]*$/.test(all[index - 1]!));
+    if ((above < 0 || !isNear) && !askedFor.some((name) => holders.includes(name))) return "nobody's";
+    if (above >= 0) {
+      if (!isSaid(all[above]!)) return saysAnyOf(all[above]!, holders) ? "another's" : "nobody's";
+      if (!isOnlyOf(all[above]!) || mayTellOfAnother(all[above]!, holders)) return "another's";
+    }
+  }
+  const saysAnother = (text: string) => saysOneOfTheOthers(text, others, holders) || hasAnUnknownName(text, holders);
+  const goesOn = all.some((text, at) => {
+    if (at === index) return false;
+    const plain = fold(text).replace(EMPHASIS, "");
+    if (GIVES_IT_ON.test(plain) && !(isOnlyOf(text) && saysOnlyADoseOf(text, holders))) return true;
+    return at > index && ((!isNamedHere && at === index + 1) || (OF_ITS_DOSE.test(plain) && !NOT_KNOWN.test(plain))) && saysAnother(text);
+  });
+  return goesOn ? "another's" : "its own";
+}
+const wordsIn = (name: string): Set<string> => new Set(fold(name).match(/[a-z]+/g) ?? []);
+
 export function guardAnswerDoses(
   answer: string,
   outcome: ProductSearchOutcome
@@ -817,6 +875,7 @@ export function guardAnswerDoses(
   const writtenNames = hitNamesOf(outcome);
   const names = writtenNames.map((name) => fold(name).trim());
   const askedFor = askedForOf(outcome);
+  const read = new Map<string, boolean>();
   let statements = 0;
   let before = "";
   let afterDose = false;
@@ -899,14 +958,9 @@ export function guardAnswerDoses(
     // aminosavat adjak naponta?" finds the AMIN beside nine others, and its dose went out without a name, and as another product's. Without a name only when the customer named it.
     if (matches) {
       const holders = holdersOf(outcome, isThis);
-      // one bare heading may stand between ("Az AMIN ... . / A gyártó ajánlása szerint: / - 0,5 ml ..."), as the model writes it
-      const above = all[index - 1] ?? "";
-      const own = [raw, ...(/:[\s*_]*$/.test(above) && hasNoSubjectOfItsOwn(above, holders) ? [above] : [])];
-      const lead = all[index - own.length] ?? "";
-      const led = hasNoSubjectOfItsOwn(raw, holders) && (saysAnyOf(lead, holders) || askedFor.some((name) => holders.includes(name)));
-      const about = saysAnyOf(raw, holders) ? [raw] : led ? [...own, lead] : [];
-      if (about.length === 0) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: raw.trim() };
-      if (!about.every((text) => speaksOnlyOf(text, holders))) return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
+      const whose = whoseDose(all, index, holders, writtenNames, askedFor, read);
+      if (whose === "nobody's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: isNamed(outcome) ? "not-in-catalogue" : "no-product-named", sentence: raw.trim() };
+      if (whose === "another's") return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };
     }
     if (!matches)
       return { ok: false, reason: "DOSE_NOT_IN_CATALOGUE", rule: "not-in-catalogue", sentence: raw.trim() };

@@ -760,7 +760,7 @@ describe("what the model is handed for a follow-up question", () => {
   it("the earlier product's confirmed dose: the model is told to say it, and it goes out; unconfirmed, neither", async () => {
     const fact = (field: string, value: string) => ({ field, value, source: "MANUFACTURER_PAGE" });
     const product: ProductSearchOutcome = { ok: true, result: { hits: [{ name: "Tunze Turbelle Nanostream 6045 Áramoltató", knowledge: [fact("dosingMode", "FIXED"), fact("dosing", "0.5 ml/100 L/day")] }] } };
-    const output = "A Tunze Nanostream adagja naponta 0,5 ml 100 literre.";
+    const output = "A Tunze Turbelle Nanostream 6045 Áramoltató adagja naponta 0,5 ml 100 literre.";
     const confirmed = await ask("És hogyan adagoljam?", { product, output });
     assert.deepEqual([confirmed.instructions.includes(EARLIER_DOSE_RULE), confirmed.answer], [true, output]);
     const unconfirmed = await ask("És hogyan adagoljam?", { output });
@@ -775,7 +775,7 @@ describe("what the model is handed for a follow-up question", () => {
     const fact = (field: string, value: string, confirmed: boolean) => ({ field, value, source: "MANUFACTURER_PAGE", confirmed });
     const name = "Tunze Turbelle Nanostream 6045 Áramoltató";
     const dosed = (confirmed: boolean): ProductSearchOutcome => ({ ok: true, result: { hits: [{ name, knowledge: [fact("dosingMode", "FIXED", confirmed), fact("dosing", "0.5 ml/100 L/day", confirmed)] }] } });
-    const output = "A Tunze Nanostream adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.";
+    const output = "A Tunze Turbelle Nanostream 6045 Áramoltató adagja a gyártó oldala szerint naponta 0,5 ml 100 liter vízhez. A termék címkéje az irányadó.";
     const runner = { clientKey: "question-set-run", output };
     process.env.AI_DOSE_GUARD_DEBUG = "true";
     try {
