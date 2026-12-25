@@ -205,7 +205,7 @@ const isWholeList = (result: unknown): boolean => {
 /**
  * THE EARLIER PRODUCT'S DOSE, FOR A FOLLOW-UP THAT ASKS IT (acrobot 80353): "És hogyan adagoljam?" after the AMIN got the refusal, though its maker's dose is known.
  * Only when all three hold, else undefined and every dose is refused as before: the earlier question fits ONE product (its packs count as one), and so does
- * every question since; the dose is FIXED and stands on the maker's own source; and the question now is about dosing. Two different doses of one product are none.
+ * every question since; the dose is not said to be other than FIXED and stands on the maker's own source; and the question now is about dosing. Two different doses of one product are none.
  *
  * THE MAKER'S SOURCE MAY STAND ON ANOTHER PACK (acrobot 80555): the AMIN 1000 ml has its dose from our shop's page, the 250 and the 500 ml the very same one from the maker's,
  * and no follow-up of the measurement of 2026-12-24 could be answered. The OS has no link between packs (each is a product of its own), so they are paired by their
@@ -216,6 +216,9 @@ const isWholeList = (result: unknown): boolean => {
  * nothing in nine of nine answers (2026-12-24, 57bbc0cc). A pack with another dose has to be seen, so there is no dose when that search does not run, when its list is cut (the OS
  * gives ten, and says in `totalMatched` how many there are), and when the asked pack itself is not on it (barracuda on #175). In a shop's chat the packs the shop does not
  * show are on it too: one of them with another dose takes the dose away as well (`everyPack`, barracuda on #186).
+ *
+ * NO MODE AT ALL IS NO OTHER MODE (acrobot 81474): the Coral Snow Plus has the maker's dose and no `dosingMode`, and its first question was answered while the follow-up was not. A mode that is
+ * there has to be FIXED and the maker's, as before.
  */
 async function doseOfOneProduct(
   found: ProductSearchOutcome,
@@ -243,10 +246,10 @@ async function doseOfOneProduct(
     doses.add(dosing[0]!.value);
     said ||= isMeant(hit);
     const sameBrand = isMeant(hit) || (typeof hit.brand === "string" && brands.size === 1 && brands.has(hit.brand));
-    byTheMaker ||= sameBrand && mode.length === 1 && [mode[0]!, dosing[0]!].every((fact) => MAKER_SOURCES.has(String(fact.source)));
+    byTheMaker ||= sameBrand && [...mode, dosing[0]!].every((fact) => MAKER_SOURCES.has(String(fact.source)));
   }
   const [value] = doses;
-  return doses.size === 1 && said && byTheMaker && typeof value === "string" ? { value, names } : undefined;
+  return doses.size === 1 && said && byTheMaker && typeof value === "string" && value !== "" ? { value, names } : undefined;
 }
 /** The maker's own page or document, as the OS names the kinds of evidence; a supplier's page is not one. */
 const MAKER_SOURCES = new Set(["MANUFACTURER_PAGE", "MANUFACTURER_DOCUMENT"]);

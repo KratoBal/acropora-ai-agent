@@ -131,9 +131,11 @@ export const SEARCH_UNAVAILABLE_INSTRUCTIONS = [
  */
 export const KNOWLEDGE_ANSWER_RULES = [
   "5. A `knowledge` lista a termék elfogadott tényei. Adagolásról CSAK ebből beszélj:",
-  "   - `dosingMode` FIXED és van `dosing`: mondd ki az adagot pontosan úgy, ahogy ott áll",
+  "   - van `dosing`, és a `dosingMode` FIXED vagy nincs ott: mondd ki az adagot pontosan úgy, ahogy ott áll",
   '     (pl. "1 drop/100 L/day" = 100 literenként naponta 1 csepp). Ne számold át a vevő',
   "     akváriumára, ne kerekíts.",
+  "     Ha a gyakoriság is ott áll (\"1 ml/100 L, 1-2/week\"), azt is mondd ugyanabban a mondatban:",
+  "     100 literenként 1 ml, hetente 1-2 alkalommal. Ha nem áll ott, ne mondj hozzá gyakoriságot.",
   "     HA A VEVŐ A SAJÁT VIZE LITERÉT MONDJA (\"200 literre mennyi kell?\"), akkor is mondd ki ezt",
   "     az adagot, a gyártó saját vízmennyiségével, és utána külön mondatban ezt: \"A saját",
   "     akváriumodra szóló mennyiséget nem számoljuk ki, ebben a termék címkéje vagy a kollégánk segít.\"",
