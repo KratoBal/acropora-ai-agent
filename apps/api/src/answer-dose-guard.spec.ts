@@ -8,6 +8,7 @@ import {
   withoutDoseTalk
 } from "./answer-dose-guard.js";
 import { buildApp, type AppDependencies, type ConversationStore } from "./app.js";
+import { EARLIER_DOSE_RULE, KNOWLEDGE_ANSWER_RULES } from "./product-context.js";
 import type { ProductSearchOutcome } from "./product-search.js";
 
 /**
@@ -1502,5 +1503,47 @@ describe("the false stops of the rewrite run", () => {
       "Az értékek naponta kicsit változnak, ezért ne egyetlen mérés alapján adagolj.", "Ha a KH naponta sokat esik, kérdezd meg a kollégát az adagolásról.", "Két teszt közül válassz egyet, és hetente azzal mérj.", "Ha naponta felmegy 28 fok fölé, az sok."
     ])
       for (const outcome of both) assert.equal(ok(text, outcome), true, text);
+  });
+});
+
+/*
+  THE CUSTOMER TOLD THE LITRES OF THEIR OWN TANK (t-20261225-adag-sajat-literre): the maker's dose goes out as it stands, with the sentence that we do not count it on. RED IF that sentence, or one
+  the model really wrote beside a dose on 2026-12-25, stops the answer; or if the amount for their tank leaves in words. Every line of the second list left the guard before.
+*/
+describe("a confirmed dose beside the customer's own litres", () => {
+  const amin = ["250ml", "500ml", "1000ml"].map((size) => `Fauna Marin AMIN ${size} - aminosav, koralltáp`);
+  const found: ProductSearchOutcome = { ok: true, result: { hits: amin.map((name) => ({ name, knowledge: [{ field: "dosing", value: "0.5 ml/100 L/day" }] })), askedFor: amin } };
+  const DOSE = "A Fauna Marin AMIN adagja a gyártó oldala szerint **naponta 0,5 ml 100 liter akváriumvízhez**.";
+  const read = (text: string) => withoutDoseTalk(`${DOSE} ${text}`, found);
+
+  it("the sentence we ask the model for goes out, word for word", () => {
+    for (const rules of [KNOWLEDGE_ANSWER_RULES, EARLIER_DOSE_RULE]) {
+      const [, asked] = /"(A saját\s+akváriumodra[^"]*)"/.exec(rules) ?? [];
+      assert.ok(asked);
+      assert.deepEqual(read(asked.replace(/\s+/g, " ")).result, { ok: true, doseStatements: 1 });
+    }
+  });
+
+  it("so does what says which volume to go by, or who helps, and what is about something else", () => {
+    for (const text of [
+      "Ha a 350 liter a medence névleges térfogata, az adagolásnál a tényleges vízmennyiséget vedd alapul.", "Az adagolásnál a tényleges vízmennyiséget vedd alapul, ne a medence névleges térfogatát.",
+      "Ha a 350 liter a medence névleges térfogata, az adagolásnál a rendszer tényleges vízmennyiségét vedd alapul.", "Ezt 200 literre nem számoljuk át, a termék címkéje vagy a kollégánk segít.",
+      "Hogy a te 200 literes akváriumodra mennyi kell, azt a címke vagy a kollégánk mondja meg.", "Azt, hogy a 200 literre mennyi kell, nem számoljuk ki.",
+      "A 200 literes akváriumodhoz tartozó mennyiséget a címke alapján vagy egy kollégánkkal ellenőrizd.",
+      "Hetente kétszer mérd a nitrátot.", "Rendszeresen ellenőrizd a vízértékeket.", "Csepegtesd az áramlásba, a korallok felé.", "Három kiszerelésben kapható: 250, 500 és 1000 ml.", "A Fauna Marin AMIN 500 ml ára 22 500 Ft."
+    ])
+      assert.deepEqual([read(text).result.ok, read(text).leftOut], [true, 0], text);
+  });
+
+  it("the amount for their tank does not, however it is put in words", () => {
+    for (const text of [
+      "200 literre ennek a kétszerese kell.", "200 literre ennek a duplája jön ki.", "A te akváriumodra ennek a duplája való.", "Nálad ez a dupláját jelenti.", "200 literre szorozd meg kettővel.", "Szorozd meg 2-vel.",
+      "Ezt a 200 literhez kétszer kell venni.", "350 literre ennek a három és félszerese.", "350 literre ennek a 3,5-szerese.", "50 literre ennek a fele kell.", "Ennek a felét add.", "200 literre dupla mennyiség.",
+      "A 200 liter a 100 liter kétszerese.", "Vagyis egy ml.", "Az akváriumodba így egy ml kell.", "Neked két ekkora mennyiség kell.", "200 literre 2×.", "A te akváriumodra egész ml kell.", "200 liternél ez megduplázódik.",
+      "Megduplázod, és kész.", "200 literre 100%-kal több.", "Kétannyi kell.", "200 literre is ez kell.", "A 200 literre a napi mennyiség kell.", "Az akváriumodra a címke szerint jóval több kell.", "200 literre ez a mennyiség kell, kérdezd a kollégánkat.", "Az akváriumodra ezt add a címke szerint.", "That is twice as much for 200 litres.", "Double it."
+    ])
+      assert.equal(read(text).result.ok, false, text);
+    // and with no dose confirmed, nothing changes for the question of a tank
+    assert.equal(guardAnswerDoses("A 200 literes akváriumodba két ATO-tartály is elfér, az egyik kétszer akkora.", found).ok, true);
   });
 });

@@ -54,7 +54,12 @@ const QUESTION_WORDS = new Set(
  */
 const TANK = "(?:akvarium|medence|rendszer|viz)(?:[aeo]?m|[ue]?nk|[aeo]?k)?";
 const WATER = /(?<![a-z0-9.,])\d+(?:[ .]000)*(?:[.,]\d+)?\s*(?:l|liter)(?:-?es(?:em|ed|unk)?)?-?(?:re|hez|enkent|be|ben|nel)(?![a-z])/;
+/** "200 literes akváriumom van, mennyi AMIN-t adjak?", "Az akváriumom kb. 200 literes": their own tank, told before the question, is neither a size nor a product (2026-12-25). "Kell egy 200 literes akvárium" may be one. */
+const MY_TANK = "(?:akvarium|medence|rendszer)(?:[aeo]?m|[ue]?nk)(?![a-z])(?:\\s+van(?![a-z]))?";
+const HOW_MANY_LITRES = "(?<![a-z0-9.,])\\d+(?:[ .]000)*(?:[.,]\\d+)?\\s*(?:l|liter|literes)(?:-?es)?(?![a-z])";
+const OWN_TANK = new RegExp(`${HOW_MANY_LITRES}\\s+(?:(?:az?|tengeri|korallos)\\s+)?${MY_TANK}|(?<![a-z])${MY_TANK}\\s+(?:(?:kb\\.?|korulbelul|netto|brutto)\\s+)?${HOW_MANY_LITRES}`);
 const NO_SIZE = [
+  new RegExp(OWN_TANK, "g"),
   /(?<![a-z0-9.,])\d{1,3}\s*(?:db|darab)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
   // a space inside the number only before "000": "a 250 500 Ft" may be the 250 ml one for 500 Ft
   /(?<![a-z0-9.,])(?:\d{1,3}(?:\.\d{3})+|\d{1,3} 000|\d+)\s*(?:ft|huf|forint)(?:nak|nal|ot|ra|bol|ert|os)?(?![a-z])/g,
@@ -67,10 +72,10 @@ const NO_SIZE = [
   new RegExp(WATER, "g")
 ];
 const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-/** "50ml" and "50 ml" are the same size; "6045-ös" and "kg-os" are the word with an ending. */
+/** "50ml" and "50 ml" are the same size; "6045-ös", "kg-os" and "ml-esből" are the word with an ending. */
 const wordsOf = (text: string): string[] =>
   fold(text)
-    .replace(/(?<=[a-z0-9])-(?:[aeou]?s|[aeou]?t|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|ert)(?![a-z0-9])/g, "")
+    .replace(/(?<=[a-z0-9])-(?:[aeou]?s(?:[aeou]?t|[br][eo]l|b[ae]n?|n[ae]k|h[eo]z|n[ae]l|r[ae])?|[aeou]?t|b[ao]l|b[eo]l|ban|ben|ba|be|nak|nek|hoz|hez|nal|nel|val|vel|ra|re|rol|ert)(?![a-z0-9])/g, "")
     .replace(/(\d)(?=[a-z])/g, "$1 ")
     .split(/[^a-z0-9]+/)
     .filter((word) => word !== "");
@@ -183,7 +188,9 @@ export function outcomeForDoseGuard({ outcome, fromEarlierQuestion, dose, withou
 /** The question speaks of dosing: by a word of it, or by the water it asks an amount for ("300 literre mennyi kell?"). */
 const ASKS_A_DOSE = /(?<![a-z])(?:adag[a-z]*|mennyi[a-z]* (?:adj|tegy|onts|cseppents|hasznalj)[a-z]*|hany (?:ml|csepp[a-z]*)|(?:milyen gyakran|hanyszor|naponta|hetente|naponkent|hetenkent) (?:adj|tegy|onts|cseppents|hasznalj|kell)[a-z]*)(?![a-z])/;
 const asksADose = (question: string): boolean =>
-  ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question)));
+  ASKS_A_DOSE.test(fold(question)) || isForCorals(fold(question)) || (/(?<![a-z])mennyi/.test(fold(question)) && WATER.test(fold(question))) ||
+  // "200 literes akváriumom van, mennyi kell belőle?"
+  (/(?<![a-z])mennyit?(?![a-z])[^.?!]*(?<![a-z])(?:kell|adj|adagol|tegy|onts|cseppents|hasznalj)/.test(fold(question)) && OWN_TANK.test(fold(question)));
 
 /** Wider, for what may be left out of an answer in silence: "AF Amino Mix dózis?", "Mennyi cseppet tegyek ...", "mennyit kell naponta?", "Hogyan használjam?" ask it too (barracuda on #187). */
 export const mayAskADose = (question: string): boolean =>
