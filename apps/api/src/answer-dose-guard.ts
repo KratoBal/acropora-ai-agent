@@ -1,4 +1,4 @@
-import { isAsOften, readFrequency, saysAnotherFrequency, type DoseFrequency, type DosePeriod } from "./dose-frequency.js";
+import { isAsOften, readFrequency, saysAnotherFrequency, withoutDenial, type DoseFrequency, type DosePeriod } from "./dose-frequency.js";
 import {
   hasAnUnknownName, hasNoSubjectOfItsOwn, mayTellOfAnother, namesProduct, saysAnyOf, saysInFull, saysItForAnUnknown, saysOneOfTheOthers, saysOnlyADoseOf, saysOnlyWhatAnotherIs, speaksOnlyOf
 } from "./product-name-words.js";
@@ -946,9 +946,12 @@ export function guardAnswerDoses(
   const ownVolumes = new Set<string>();
   const told: Dose[] = [];
   const written = sentences(answer, writtenNames);
+  // "Nem naponta: ..." says no to a frequency; it is judged beside the dose (`isThis`), and the rest is read as a dose sentence
+  const denials = written.map((sentence) => (new RegExp(AMOUNT).test(fold(sentence)) ? withoutDenial(sentence) : { text: sentence, denied: [] }));
+  const said = denials.map(({ text }) => text);
   // a recorded frequency is taken out of its dose sentence, so the rules below read the dose as they read every other one: "1 ml, hetente"
-  const frequencies = written.map((sentence) => (new RegExp(AMOUNT).test(fold(sentence)) ? readFrequency(sentence, writtenNames) : { text: sentence }));
-  const all = frequencies.map(({ text, period, often }, index) => (facts.some((f) => f.often !== undefined && f.period === period && often !== null && isAsOften(f.often, often)) ? text : written[index]!));
+  const frequencies = said.map((sentence) => (new RegExp(AMOUNT).test(fold(sentence)) ? readFrequency(sentence, writtenNames) : { text: sentence }));
+  const all = frequencies.map(({ text, period, often }, index) => (facts.some((f) => f.often !== undefined && f.period === period && often !== null && isAsOften(f.often, often)) ? text : said[index]!));
   const plainOf = (raw: string) => fold(markSeriesNames(raw)).replace(EMPHASIS, "");
   let unread: boolean | undefined;
   for (const [index, raw] of all.entries()) {
@@ -1014,7 +1017,8 @@ export function guardAnswerDoses(
     if (facts.length === 0)
       return { ok: false, reason: "NO_FIXED_DOSE", rule: "no-fixed-dose", sentence: written[index]!.trim() };
     const isThis = (f: Dose): boolean =>
-      !saysAnotherFrequency(written[index]!, [f], writtenNames) &&
+      !saysAnotherFrequency(said[index]!, [f], writtenNames) &&
+      !denials[index]!.denied.includes(f.period) &&
       amounts.length === 1 &&
       volumes.length === 1 &&
       periods.length === 1 &&
